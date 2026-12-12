@@ -24,6 +24,7 @@ import {
   useTheme,
 } from "@mui/material";
 import {
+  AdsClickRounded,
   AutoAwesomeRounded,
   CloseRounded,
   CloudUploadOutlined,
@@ -31,6 +32,7 @@ import {
   FullscreenRounded,
   HelpOutlineRounded,
   SwapHorizRounded,
+  TouchAppRounded,
   TuneRounded,
   VisibilityOffRounded,
 } from "@mui/icons-material";
@@ -102,14 +104,14 @@ const WIDE_RATE_HINTS: readonly RateHint[] = [
   },
   {
     key: "2",
-    label: "lean left",
+    label: "left-ish",
     description: "You like the left image a little more.",
     emphasis: "a little",
   },
   { key: "3", label: "even", description: "You can't really decide." },
   {
     key: "4",
-    label: "lean right",
+    label: "right-ish",
     description: "You like the right image a little more.",
     emphasis: "a little",
   },
@@ -134,7 +136,7 @@ const NARROW_RATE_HINTS: readonly RateHint[] = [
     description: "You like the upper image a little more.",
     emphasis: "a little",
   },
-  { key: "3", label: "middle", description: "You can't really decide." },
+  { key: "3", label: "even", description: "You can't really decide." },
   {
     key: "4",
     label: "bottom-ish",
@@ -426,6 +428,17 @@ export function RankPage() {
     void loadPair(recent.current);
   }, [loadPair, reloadTick]);
 
+  // On mobile there is no helper panel below the artwork, so show the guide
+  // automatically once the first pair is ready. Desktop already shows the
+  // rating hints inline and should not be interrupted.
+  const guideShown = useRef(false);
+  useEffect(() => {
+    if (guideShown.current || isWideLayout || loading || pair.length < 2) return;
+    guideShown.current = true;
+    setActiveZone(null);
+    setZonePreviewOpen(true);
+  }, [isWideLayout, loading, pair.length]);
+
   const closeGuide = () => {
     setZonePreviewOpen(false);
     setActiveZone(null);
@@ -593,7 +606,7 @@ export function RankPage() {
               fontWeight: 640,
             }}
           >
-            Which one moves you?
+            Which is better?
           </Typography>
         </Box>
         <Box sx={{ display: "flex", gap: 1, flexWrap: "wrap" }}>
@@ -908,25 +921,39 @@ export function RankPage() {
                           alignItems: "center",
                           justifyContent: "center",
                           gap: { xs: 0.5, md: 0.6 },
-                          border: `1px solid ${alpha(text, 0.14)}`,
+                          border: `1.5px solid ${alpha(text, 0.3)}`,
                           background:
                             index % 2 === 0
-                              ? alpha(text, 0.035)
-                              : alpha(text, 0.015),
+                              ? alpha(text, 0.07)
+                              : alpha(text, 0.03),
                         }}
                       >
-                        <Typography
+                        <Box
                           sx={{
-                            fontSize: { xs: "0.82rem", md: "0.9rem" },
-                            fontWeight: 750,
-                            letterSpacing: "0.12em",
-                            textTransform: "uppercase",
-                            color: alpha(text, 0.82),
-                            whiteSpace: "nowrap",
+                            display: "flex",
+                            alignItems: "center",
+                            gap: 0.5,
+                            color: alpha(text, 0.72),
                           }}
                         >
-                          {hint.label}
-                        </Typography>
+                          {isWideLayout ? (
+                            <AdsClickRounded sx={{ fontSize: { xs: 16, md: 18 } }} />
+                          ) : (
+                            <TouchAppRounded sx={{ fontSize: 16 }} />
+                          )}
+                          <Typography
+                            sx={{
+                              fontSize: { xs: "0.82rem", md: "0.9rem" },
+                              fontWeight: 750,
+                              letterSpacing: "0.12em",
+                              textTransform: "uppercase",
+                              color: alpha(text, 0.9),
+                              whiteSpace: "nowrap",
+                            }}
+                          >
+                            {hint.label}
+                          </Typography>
+                        </Box>
                         <Typography
                           sx={{
                             maxWidth: { xs: 180, md: 200 },
@@ -984,7 +1011,13 @@ export function RankPage() {
       <Drawer
         anchor="bottom"
         open={zonePreviewOpen}
-        onClose={closeGuide}
+        // The guide must be acknowledged explicitly: no click-away or Esc.
+        disableEscapeKeyDown
+        slotProps={{
+          backdrop: {
+            sx: { backgroundColor: "transparent", backdropFilter: "none" },
+          },
+        }}
         PaperProps={{
           sx: {
             width: "100%",
@@ -1020,20 +1053,10 @@ export function RankPage() {
             lineHeight: 1.02,
             fontWeight: 650,
             textAlign: "center",
-            mb: 0.8,
-          }}
-        >
-          How ranking works
-        </Typography>
-        <Typography
-          sx={{
             mb: 2.2,
-            textAlign: "center",
-            fontSize: { xs: "0.82rem", sm: "0.9rem" },
-            color: alpha(text, 0.62),
           }}
         >
-          Click a row to rate.
+          Click a row to rate
         </Typography>
         <Accordion
           disableGutters
