@@ -28,7 +28,7 @@ import {
 import { AnimatePresence, motion } from "framer-motion";
 import { useNavigate } from "react-router-dom";
 import { api, ApiError, imageVariant } from "../api/client";
-import type { ImageItem, TimeRange } from "../api/types";
+import type { ImageItem, RankSource, TimeRange } from "../api/types";
 import { useAuth } from "../auth/AuthContext";
 import { Logo } from "../components/Logo";
 import { Navigation } from "../components/Navigation";
@@ -98,6 +98,9 @@ export function LandingPage() {
   // uploads pushed today.
   const [todayOnly, setTodayOnly] = useState(false);
   const [slides, setSlides] = useState<ImageItem[]>([]);
+  // The smart endpoint widens day → week → month → year, so remember which
+  // rung produced the current slideshow for the caption.
+  const [slideSource, setSlideSource] = useState<RankSource | undefined>();
   const [index, setIndex] = useState(0);
   const [loadingSlides, setLoadingSlides] = useState(true);
   const [reloadToken, setReloadToken] = useState(0);
@@ -107,6 +110,10 @@ export function LandingPage() {
   const [slidesMenu, setSlidesMenu] = useState<HTMLElement | null>(null);
 
   const needsSetup = status === "ready" && needsBootstrap;
+  // Prefer the period the smart ladder actually used, unless it fell back to
+  // random images: then the selected period is still the best caption.
+  const slidePeriod: TimeRange =
+    slideSource && slideSource !== "random" ? slideSource : period;
   const current = slides[index];
   // Feed only the artwork that is actually on screen. The theme host then
   // rebuilds the palette on every slide switch instead of picking one image
@@ -118,24 +125,21 @@ export function LandingPage() {
     setLoadingSlides(true);
     (async () => {
       try {
-        const ranking = await api.rank({
+        const ranking = await api.smartImages({
           time: period,
           amount: slideCount,
           todayOnly: todayOnly || undefined,
         });
-        const ranked = ranking.winners.map((winner) => winner.image);
-        // An empty "today only" ranking means there is nothing from today to
-        // show; falling back to random images would break that filter.
-        const images =
-          ranked.length === 0 && !todayOnly
-            ? await api.randomImages(Math.min(slideCount, 50))
-            : ranked;
         if (!cancelled) {
-          setSlides(images);
+          setSlides(ranking.winners.map((winner) => winner.image));
+          setSlideSource(ranking.source);
           setIndex(0);
         }
       } catch {
-        if (!cancelled) setSlides([]);
+        if (!cancelled) {
+          setSlides([]);
+          setSlideSource(undefined);
+        }
       } finally {
         if (!cancelled) setLoadingSlides(false);
       }
@@ -341,7 +345,7 @@ export function LandingPage() {
                 }}
               >
                 {slides.length > 0
-                  ? `${periodLabel(period)}'s favourites`
+                  ? `${periodLabel(slidePeriod)}'s favourites`
                   : "every picture has a rival"}
               </Typography>
 

@@ -1217,11 +1217,13 @@ func formatRangeTime(v *int64) *string {
 
 // smartImages godoc
 // @Summary Smart image feed with ranking fallback
-// @Description Returns the strongest available ranking for the same filters: day, then week, month, year, and finally random images when no ranking exists at the requested offset. The default AHP strategy returns normalized priority weights (score, sum 1).
+// @Description Returns the strongest available ranking for the same filters: day, then week, month, year, and finally random images when no ranking exists at the requested offset. The ladder starts at `time` when supplied. The default AHP strategy returns normalized priority weights (score, sum 1).
 // @Tags rank
 // @Produce json
 // @Param amount query int false "Page size (default 10, max 100)"
 // @Param offset query int false "Pagination offset"
+// @Param time query string false "First rung of the ladder (default day)" Enums(day, week, month, year, all)
+// @Param period query string false "Alias for time" Enums(day, week, month, year, all)
 // @Param strategy query string false "Ranking strategy (default ahp)" Enums(ahp, legacy)
 // @Param rankingStrategy query string false "Alias for strategy"
 // @Param mode query string false "Vote mode name filter"
@@ -1250,6 +1252,11 @@ func formatRangeTime(v *int64) *string {
 func (s *Server) smartImages(c *gin.Context) {
 	amount := parseAmount(c, 10, 100)
 	offset := parseOffset(c)
+	start, err := smartStartLabel(c)
+	if err != nil {
+		badRequest(c, err.Error())
+		return
+	}
 	now := time.Now().UTC()
 	ctx := c.Request.Context()
 
@@ -1321,8 +1328,11 @@ func (s *Server) smartImages(c *gin.Context) {
 		Limit:      -1,
 	}
 
-	for _, label := range []string{"day", "week", "month", "year"} {
-		rng := rollingRangeForLabel(label, now)
+	for _, label := range smartLadder(start) {
+		rng := rangeWindow{Label: label}
+		if label != "all" {
+			rng = rollingRangeForLabel(label, now)
+		}
 		window := store.ModerationWindowForLabel(label)
 		entries, totalVotes, err := s.rankEntriesForWindow(ctx, rng, baseFilter, policy, modRows, window, exclude, strategy, plan)
 		if err != nil {
@@ -1373,6 +1383,41 @@ func (s *Server) smartImages(c *gin.Context) {
 		Explore:  exploreEnabled,
 		Winners:  page,
 	})
+}
+
+// smartStartLabel selects the first rung of the smart ladder. Without an
+// explicit time the endpoint keeps its historical day-first behaviour.
+func smartStartLabel(c *gin.Context) (string, error) {
+	label := strings.ToLower(strings.TrimSpace(c.Query("time")))
+	if label == "" {
+		label = strings.ToLower(strings.TrimSpace(c.Query("period")))
+	}
+	if label == "" {
+		return "day", nil
+	}
+	switch label {
+	case "day", "week", "month", "year", "all":
+		return label, nil
+	default:
+		return "", fmt.Errorf("time must be one of day, week, month, year, all")
+	}
+}
+
+// smartLadder widens from the requested period to the oldest ranking before
+// falling back to random images.
+func smartLadder(start string) []string {
+	switch start {
+	case "week":
+		return []string{"week", "month", "year"}
+	case "month":
+		return []string{"month", "year"}
+	case "year":
+		return []string{"year"}
+	case "all":
+		return []string{"all"}
+	default:
+		return []string{"day", "week", "month", "year"}
+	}
 }
 
 func rollingRangeForLabel(label string, now time.Time) rangeWindow {

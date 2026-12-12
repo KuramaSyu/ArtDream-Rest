@@ -41,6 +41,27 @@ func TestSmartRandomPageHonorsOffsetAndLimit(t *testing.T) {
 	}
 }
 
+func TestSmartLadderStartsAtRequestedPeriod(t *testing.T) {
+	cases := map[string][]string{
+		"day":   {"day", "week", "month", "year"},
+		"week":  {"week", "month", "year"},
+		"month": {"month", "year"},
+		"year":  {"year"},
+		"all":   {"all"},
+	}
+	for start, want := range cases {
+		got := smartLadder(start)
+		if len(got) != len(want) {
+			t.Fatalf("smartLadder(%q) = %v, want %v", start, got, want)
+		}
+		for i := range want {
+			if got[i] != want[i] {
+				t.Fatalf("smartLadder(%q) = %v, want %v", start, got, want)
+			}
+		}
+	}
+}
+
 func TestRollingRangeForLabel(t *testing.T) {
 	now := time.Unix(1_760_000_000, 0).UTC()
 	cases := map[string]time.Duration{

@@ -2349,8 +2349,8 @@ paths:
     get:
       description: 'Returns the strongest available ranking for the same filters:
         day, then week, month, year, and finally random images when no ranking exists
-        at the requested offset. The default AHP strategy returns normalized priority
-        weights (score, sum 1).'
+        at the requested offset. The ladder starts at `time` when supplied. The default
+        AHP strategy returns normalized priority weights (score, sum 1).'
       parameters:
       - description: Page size (default 10, max 100)
         in: query
@@ -2360,6 +2360,26 @@ paths:
         in: query
         name: offset
         type: integer
+      - description: First rung of the ladder (default day)
+        enum:
+        - day
+        - week
+        - month
+        - year
+        - all
+        in: query
+        name: time
+        type: string
+      - description: Alias for time
+        enum:
+        - day
+        - week
+        - month
+        - year
+        - all
+        in: query
+        name: period
+        type: string
       - description: Ranking strategy (default ahp)
         enum:
         - ahp

@@ -200,6 +200,7 @@ export const api = {
   smartImages: (query: RankQuery = {}) =>
     request<RankResponse>("/images/smart", {
       query: {
+        time: query.time,
         amount: query.amount,
         offset: query.offset,
         author: query.author,

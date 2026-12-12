@@ -292,9 +292,11 @@ period with a non-empty page at the requested `offset` wins. If none exists, it
 returns a stable daily random page from the same eligible pool (honoring
 `offset`, `exclude`, visibility, uploader and regex filters).
 
-The response is the regular ranking envelope with an extra `source` field
-(`"day"`, `"week"`, `"month"`, `"year"` or `"random"`). Random fallback entries
-are marked `"random": true` and have zero vote stats.
+Pass `time=week|month|year|all` (or the `period` alias) to start the ladder at
+that period instead of `day`; it still widens towards older rankings and the
+random fallback. The response is the regular ranking envelope with an extra
+`source` field (`"day"`, `"week"`, `"month"`, `"year"`, `"all"` or `"random"`).
+Random fallback entries are marked `"random": true` and have zero vote stats.
 
 ## API overview
 
@@ -310,7 +312,7 @@ All routes are under `/api/v1`. Responses are JSON except image bytes.
 | GET | `/images/random?amount=2&author=&exclude=id,id` | Bare array of images. Also accepts the request filters below |
 | GET | `/images/author?author=Ada&amount=&offset=` | `{items, total, author}`; `author` may be empty when `uploadedBy`/`mine` is used |
 | GET | `/images/rank?time=day&amount=10&offset=0` | Ranked winners; also `seconds`, `from`, `to`, `author`, `titleRegex`, `mode`, `strategy=ahp|legacy`, `exclude`, `rotation`, `rotationPercent`, `explore` (default true), `todayOnly` |
-| GET | `/images/smart?amount=10&offset=0` | Smart ladder: day → week → month → year ranking, then stable random fallback. Uses the same filters, `strategy`, `explore` and `todayOnly` as `/images/rank` |
+| GET | `/images/smart?amount=10&offset=0&time=day` | Smart ladder: day → week → month → year ranking, then stable random fallback. `time` starts the ladder and accepts `day`, `week`, `month`, `year` or `all`; also supports the same filters, `strategy`, `explore` and `todayOnly` as `/images/rank` |
 | GET | `/images/:id?format=webp|png|jpg&w=&h=&quality=&download=true&original=true` | Image bytes; default WebP capped to 1920px long edge / 1080p. `original=true` opts into the pristine upload |
 | GET | `/images/:id/meta` | Image metadata |
 | GET | `/rank/modes` | Available vote modes |
@@ -426,8 +428,9 @@ curl -X DELETE \
 
 ## Frontend notes
 
-- **Landing:** winners for the chosen period (day by default) slowly zoom
-  behind a minimal hero at 1080p. The slideshow advances every 6.5 seconds; a
+- **Landing:** the smart endpoint fills the slideshow with the strongest
+  content for the chosen period, widening day → week → month → year before a
+  random fallback. Winners slowly zoom behind a minimal hero at 1080p. The slideshow advances every 6.5 seconds; a
   thin progress bar along the bottom shows time until the next artwork, and
   previous/next arrows in the attribution card (plus the left/right arrow
   keys) jump between results. A dim period switcher lives in the bottom-right

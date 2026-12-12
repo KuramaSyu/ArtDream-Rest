@@ -2371,7 +2371,7 @@ const docTemplate = `{
         },
         "/images/smart": {
             "get": {
-                "description": "Returns the strongest available ranking for the same filters: day, then week, month, year, and finally random images when no ranking exists at the requested offset. The default AHP strategy returns normalized priority weights (score, sum 1).",
+                "description": "Returns the strongest available ranking for the same filters: day, then week, month, year, and finally random images when no ranking exists at the requested offset. The ladder starts at ` + "`" + `time` + "`" + ` when supplied. The default AHP strategy returns normalized priority weights (score, sum 1).",
                 "produces": [
                     "application/json"
                 ],
@@ -2390,6 +2390,32 @@ const docTemplate = `{
                         "type": "integer",
                         "description": "Pagination offset",
                         "name": "offset",
+                        "in": "query"
+                    },
+                    {
+                        "enum": [
+                            "day",
+                            "week",
+                            "month",
+                            "year",
+                            "all"
+                        ],
+                        "type": "string",
+                        "description": "First rung of the ladder (default day)",
+                        "name": "time",
+                        "in": "query"
+                    },
+                    {
+                        "enum": [
+                            "day",
+                            "week",
+                            "month",
+                            "year",
+                            "all"
+                        ],
+                        "type": "string",
+                        "description": "Alias for time",
+                        "name": "period",
                         "in": "query"
                     },
                     {
