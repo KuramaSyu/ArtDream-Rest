@@ -25,6 +25,7 @@ import {
   CloseRounded,
   CloudUploadOutlined,
   FullscreenRounded,
+  HelpOutlineRounded,
   SwapHorizRounded,
   TuneRounded,
   VisibilityOffRounded,
@@ -631,6 +632,19 @@ export function RankPage() {
           >
             Skip pair
           </Button>
+          <Tooltip title="How ranking works">
+            <IconButton
+              size="small"
+              aria-label="Show ranking instructions"
+              onClick={() => {
+                setActiveZone(null);
+                setZonePreviewOpen(true);
+              }}
+              sx={{ display: { xs: "inline-flex", md: "none" } }}
+            >
+              <HelpOutlineRounded />
+            </IconButton>
+          </Tooltip>
         </Box>
       </Box>
 
@@ -937,6 +951,7 @@ export function RankPage() {
 
           <Box
             sx={{
+              display: { xs: "none", md: "block" },
               mt: { xs: 2.5, md: 3 },
               borderRadius: 5,
               p: { xs: 2.2, sm: 3 },
