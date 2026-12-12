@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  Accordion,
+  AccordionDetails,
+  AccordionSummary,
   Box,
   Button,
   Checkbox,
@@ -24,6 +27,7 @@ import {
   AutoAwesomeRounded,
   CloseRounded,
   CloudUploadOutlined,
+  ExpandMoreRounded,
   FullscreenRounded,
   HelpOutlineRounded,
   SwapHorizRounded,
@@ -421,14 +425,6 @@ export function RankPage() {
   useEffect(() => {
     void loadPair(recent.current);
   }, [loadPair, reloadTick]);
-
-  const previewShown = useRef(false);
-  useEffect(() => {
-    if (previewShown.current || loading || pair.length < 2) return;
-    previewShown.current = true;
-    setZonePreviewOpen(true);
-    setActiveZone(null);
-  }, [loading, pair.length]);
 
   const closeGuide = () => {
     setZonePreviewOpen(false);
@@ -922,23 +918,27 @@ export function RankPage() {
                       >
                         <Typography
                           sx={{
-                            fontSize: { xs: "1.5rem", md: "2rem" },
+                            fontSize: { xs: "0.82rem", md: "0.9rem" },
                             fontWeight: 750,
-                            lineHeight: 1,
-                          }}
-                        >
-                          {index + 1}
-                        </Typography>
-                        <Typography
-                          sx={{
-                            fontSize: "0.68rem",
                             letterSpacing: "0.12em",
                             textTransform: "uppercase",
-                            color: alpha(text, 0.72),
+                            color: alpha(text, 0.82),
                             whiteSpace: "nowrap",
                           }}
                         >
                           {hint.label}
+                        </Typography>
+                        <Typography
+                          sx={{
+                            maxWidth: { xs: 180, md: 200 },
+                            px: 0.6,
+                            fontSize: { xs: "0.62rem", md: "0.68rem" },
+                            lineHeight: 1.25,
+                            textAlign: "center",
+                            color: alpha(text, 0.62),
+                          }}
+                        >
+                          <HintDescription hint={hint} />
                         </Typography>
                       </Box>
                     ))}
@@ -996,7 +996,7 @@ export function RankPage() {
             borderBottom: "none",
             borderTopLeftRadius: { xs: 28, sm: 34 },
             borderTopRightRadius: { xs: 28, sm: 34 },
-            background: alpha(theme.palette.background.default, 0.98),
+            background: alpha(theme.palette.background.default, 0.7),
             backgroundImage: "none",
             boxShadow: `0 -24px 70px ${alpha(black, 0.6)}`,
             p: { xs: 2.4, sm: 3.4 },
@@ -1021,42 +1021,45 @@ export function RankPage() {
             lineHeight: 1.02,
             fontWeight: 650,
             textAlign: "center",
-            mb: 2.2,
+            mb: 0.8,
           }}
         >
-          {isWideLayout ? "Click a column to rate" : "Tap a row to rate"}
+          How ranking works
         </Typography>
-        <Box sx={{ display: "grid", gap: 0.8, mb: 2.4 }}>
+        <Typography
+          sx={{
+            mb: 2.2,
+            textAlign: "center",
+            fontSize: { xs: "0.82rem", sm: "0.9rem" },
+            color: alpha(text, 0.62),
+          }}
+        >
+          Click a row to rate.
+        </Typography>
+        <Box sx={{ display: "grid", gap: 0.7, mb: 2.4 }}>
           {rateHints.map((hint, index) => (
-            <Box
+            <Accordion
               key={hint.key}
+              disableGutters
+              elevation={0}
               sx={{
-                display: "flex",
-                alignItems: "center",
-                gap: 1.5,
-                p: { xs: 1, sm: 1.2 },
-                borderRadius: 2.5,
+                borderRadius: "14px !important",
                 background:
                   index === 2 ? alpha(text, 0.085) : alpha(text, 0.035),
                 border: `1px solid ${alpha(text, index === 2 ? 0.14 : 0.06)}`,
+                "&::before": { display: "none" },
+                "&.Mui-expanded": { margin: 0 },
               }}
             >
-              <Box
+              <AccordionSummary
+                expandIcon={<ExpandMoreRounded sx={{ fontSize: 20 }} />}
                 sx={{
-                  width: 34,
-                  height: 34,
-                  flexShrink: 0,
-                  display: "grid",
-                  placeItems: "center",
-                  borderRadius: "50%",
-                  background: alpha(text, 0.09),
-                  fontWeight: 750,
-                  fontSize: "1rem",
+                  minHeight: 0,
+                  px: 1.3,
+                  "& .MuiAccordionSummary-content": { my: 1 },
+                  "&.Mui-expanded": { minHeight: 0 },
                 }}
               >
-                {index + 1}
-              </Box>
-              <Box sx={{ minWidth: 0 }}>
                 <Typography
                   sx={{
                     fontSize: "0.72rem",
@@ -1067,6 +1070,8 @@ export function RankPage() {
                 >
                   {hint.label}
                 </Typography>
+              </AccordionSummary>
+              <AccordionDetails sx={{ pt: 0, px: 1.3, pb: 1.2 }}>
                 <Typography
                   sx={{
                     fontSize: { xs: "0.78rem", sm: "0.84rem" },
@@ -1076,8 +1081,8 @@ export function RankPage() {
                 >
                   <HintDescription hint={hint} />
                 </Typography>
-              </Box>
-            </Box>
+              </AccordionDetails>
+            </Accordion>
           ))}
         </Box>
         <Button
