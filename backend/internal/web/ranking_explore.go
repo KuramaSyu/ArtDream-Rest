@@ -3,6 +3,7 @@ package web
 import (
 	"fmt"
 	"math"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -14,18 +15,26 @@ import (
 
 const (
 	// exploreFreshWindow is how long an upload still counts as new. Freshness
-	// decays linearly from 1 at upload time to 0 at this age.
+	// decays linearly from 1 at upload time to 0 at this age. Age is only a
+	// minor signal now: it orders candidates and adds a small boost.
 	exploreFreshWindow = 7 * 24 * time.Hour
 	// exploreVoteSaturation is the number of votes inside the requested window
 	// at which an image counts as fully rated and stops receiving a boost.
 	exploreVoteSaturation = 10
 	// exploreFreshWeight and exploreUnratedWeight split the maximum boost
-	// between both signals; together they cap the factor at 2 (double weight
-	// for a brand-new image that nobody has voted on yet).
-	exploreFreshWeight   = 0.6
-	exploreUnratedWeight = 0.4
-	// exploreMaxInject caps how many unrated images one ranking may gain.
-	exploreMaxInject = 12
+	// between both signals. Under-voting dominates by design: a never-voted
+	// image is weighted 1 + 0.1 + 1.5 = 2.6x, an old but never-voted image
+	// still 2.5x, while an upload that already collected full votes gains at
+	// most 10% for being fresh.
+	exploreFreshWeight   = 0.1
+	exploreUnratedWeight = 1.5
+	// exploreShare is the share of the ranking that unrated exploration images
+	// should occupy: about every second or third slot.
+	exploreShare = 2.0 / 5.0
+	// exploreMaxInject caps how many unrated images one ranking may gain, so
+	// huge leaderboards do not turn into an upload queue. The cap still fills
+	// roughly the first 125 slots at exploreShare.
+	exploreMaxInject = 50
 )
 
 // explorePlan carries the exploration inputs of one ranking request. A nil
@@ -102,7 +111,8 @@ func todayStart(now time.Time) time.Time {
 }
 
 // exploreIsFresh reports whether an upload is still inside the freshness
-// window, i.e. whether it counts as "new" for exploration slots.
+// window. Freshness is only a minor signal now: it orders unrated candidates
+// and adds a small boost, but never decides whether an image is explored.
 func exploreIsFresh(img *store.Image, now time.Time) bool {
 	if img == nil || img.CreatedAt.IsZero() || now.IsZero() {
 		return false
@@ -111,9 +121,10 @@ func exploreIsFresh(img *store.Image, now time.Time) bool {
 }
 
 // exploreBoost returns the multiplicative ordering weight for an image with
-// the given number of votes inside the requested window. Older, well-voted
-// images keep their score unchanged (factor 1); a brand-new image without any
-// vote is weighted twice as strong so it can climb into the visible page.
+// the given number of votes inside the requested window. Well-voted images keep
+// their score unchanged (factor 1); the under-voted share dominates, so a
+// never-voted upload is weighted 2.5x regardless of age and at most 2.6x when
+// it is also fresh.
 func exploreBoost(img *store.Image, votes int, now time.Time) float64 {
 	fresh := 0.0
 	if img != nil && !img.CreatedAt.IsZero() && !now.IsZero() {
@@ -149,10 +160,11 @@ func applyExploreBoost(entry *rankEntry, img *store.Image, votes int, plan *expl
 	}
 }
 
-// exploreInjectLimit keeps new images a minority of an assembled ranking; the
-// share grows with the leaderboard so small libraries are not flooded.
+// exploreInjectLimit targets exploreShare of the assembled ranking, i.e. about
+// every second or third slot for an unrated image. The share refers to the
+// final ranking, so unrated entries are 2/3 of the number of ranked ones.
 func exploreInjectLimit(entries int) int {
-	limit := entries / 3
+	limit := int(math.Ceil(float64(entries) * exploreShare / (1 - exploreShare)))
 	if limit < 1 {
 		limit = 1
 	}
@@ -180,9 +192,10 @@ func explorePriorScore(entries []rankEntry) float64 {
 	return sum / float64(count)
 }
 
-// injectExploreEntries mixes new, unvoted library images into a ranking that
-// already has at least one real entry. Only images uploaded inside the
-// freshness window (and after CreatedFrom when todayOnly is set) qualify.
+// injectExploreEntries mixes unrated library images into a ranking that already
+// has at least one real entry. Any image without votes in the window qualifies;
+// freshness only decides who is picked first, so quiet libraries still get
+// never-voted uploads scored. When todayOnly is set, older uploads are skipped.
 func injectExploreEntries(entries []rankEntry, plan *explorePlan) []rankEntry {
 	if plan == nil || !plan.Enabled || len(entries) == 0 || len(plan.Candidates) == 0 {
 		return entries
@@ -196,8 +209,21 @@ func injectExploreEntries(entries []rankEntry, plan *explorePlan) []rankEntry {
 	for i := range entries {
 		present[entries[i].ID] = struct{}{}
 	}
+	// Fresh uploads first, then the newest: unrated images all end up around
+	// the leaderboard mean, so age only breaks the tie among candidates.
+	order := make([]int, len(plan.Candidates))
+	for i := range order {
+		order[i] = i
+	}
+	sort.SliceStable(order, func(a, b int) bool {
+		left, right := &plan.Candidates[order[a]], &plan.Candidates[order[b]]
+		if lf, rf := exploreIsFresh(left, plan.Now), exploreIsFresh(right, plan.Now); lf != rf {
+			return lf
+		}
+		return left.CreatedAt.After(right.CreatedAt)
+	})
 	injected := 0
-	for i := range plan.Candidates {
+	for _, i := range order {
 		if injected >= limit {
 			break
 		}
@@ -207,9 +233,6 @@ func injectExploreEntries(entries []rankEntry, plan *explorePlan) []rankEntry {
 		}
 		if !plan.CreatedFrom.IsZero() && img.CreatedAt.Before(plan.CreatedFrom) {
 			continue
-		}
-		if !exploreIsFresh(img, plan.Now) {
-			continue // only new uploads get an unrated slot
 		}
 		boost := exploreBoost(img, 0, plan.Now)
 		entry := rankEntryFor(&rankStats{image: img})
@@ -221,6 +244,55 @@ func injectExploreEntries(entries []rankEntry, plan *explorePlan) []rankEntry {
 		injected++
 	}
 	return entries
+}
+
+// interleaveExploreEntries spreads exploration entries through the top of a
+// sorted ranking so about every second or third slot holds an unrated image.
+// Without it the boost would cluster all unrated entries at the top.
+func interleaveExploreEntries(entries []rankEntry) []rankEntry {
+	// Deranked entries keep trailing; only the regular prefix is mixed.
+	prefixLen := len(entries)
+	for i := range entries {
+		if entries[i].deranked {
+			prefixLen = i
+			break
+		}
+	}
+	explored := make([]rankEntry, 0, prefixLen)
+	ranked := make([]rankEntry, 0, prefixLen)
+	for i := 0; i < prefixLen; i++ {
+		if entries[i].Explore {
+			explored = append(explored, entries[i])
+			continue
+		}
+		ranked = append(ranked, entries[i])
+	}
+	if len(explored) == 0 || len(ranked) == 0 {
+		return entries
+	}
+	// Mix only as deep as needed to reach exploreShare: deeper slots stay the
+	// pure vote result instead of diluting the whole leaderboard.
+	span := len(explored) + len(ranked)
+	if target := int(math.Ceil(float64(len(explored)) / exploreShare)); target < span {
+		span = target
+	}
+	out := make([]rankEntry, 0, len(entries))
+	ri, ei := 0, 0
+	for slot := 1; slot <= span; slot++ {
+		// Half-offset placement keeps the best voted image in the top slot.
+		wanted := int(math.Round((float64(slot) - 0.5) * float64(len(explored)) / float64(span)))
+		if ei < len(explored) && (ei < wanted || ri >= len(ranked)) {
+			out = append(out, explored[ei])
+			ei++
+			continue
+		}
+		out = append(out, ranked[ri])
+		ri++
+	}
+	out = append(out, ranked[ri:]...)
+	// Rounding may leave exploration entries unplaced on tiny rankings.
+	out = append(out, explored[ei:]...)
+	return append(out, entries[prefixLen:]...)
 }
 
 // cacheKey fingerprints the parts of a plan that change the computed ranking.

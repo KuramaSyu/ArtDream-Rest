@@ -64,13 +64,16 @@ func TestRankEntriesForWindowExploresNewUnratedImages(t *testing.T) {
 	if loads != 1 {
 		t.Fatalf("candidate loader called %d times, want 1", loads)
 	}
-	if len(entries) != 3 {
-		t.Fatalf("entries = %d, want 3 (two ranked + one explored)", len(entries))
+	// Both unrated uploads are mixed in; limit = 2/3 of the two ranked entries.
+	if len(entries) != 4 {
+		t.Fatalf("entries = %d, want 4 (two ranked + two explored)", len(entries))
 	}
 	var explored *rankEntry
 	for i := range entries {
 		if entries[i].Explore {
-			explored = &entries[i]
+			if explored == nil || entries[i].ID == "fresh" {
+				explored = &entries[i]
+			}
 		}
 	}
 	if explored == nil || explored.ID != "fresh" {

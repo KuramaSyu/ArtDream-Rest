@@ -1,6 +1,7 @@
 package web
 
 import (
+	"fmt"
 	"net/http/httptest"
 	"testing"
 	"time"
@@ -18,36 +19,44 @@ func exploreImage(id string, created time.Time) store.Image {
 	return store.Image{ID: id, Title: id, CreatedAt: created}
 }
 
-func TestExploreBoostRewardsFreshAndUnderVotedImages(t *testing.T) {
+func TestExploreBoostRewardsUnderVotedImagesOverFreshness(t *testing.T) {
 	now := time.Date(2026, 1, 10, 12, 0, 0, 0, time.UTC)
 	fresh := exploreImage("fresh", now.Add(-time.Hour))
 	stale := exploreImage("stale", now.Add(-30*24*time.Hour))
 
 	brandNew := exploreBoost(&fresh, 0, now)
-	if mathAbs(brandNew-2.0) > 0.01 {
-		t.Fatalf("brand-new, unvoted image should reach the maximum boost 2, got %v", brandNew)
+	if want := 1 + exploreFreshWeight + exploreUnratedWeight; mathAbs(brandNew-want) > 0.01 {
+		t.Fatalf("brand-new, unvoted image should reach the maximum boost %v, got %v", want, brandNew)
 	}
 	if ratedOld := exploreBoost(&stale, 50, now); mathAbs(ratedOld-1) > 0.001 {
 		t.Fatalf("old, well-voted image should not be boosted, got %v", ratedOld)
 	}
-	// A fresh image that already collected votes keeps the freshness signal.
+	// A fresh image that already collected votes keeps only the small
+	// freshness signal.
 	freshRated := exploreBoost(&fresh, exploreVoteSaturation, now)
-	if !(freshRated > 1 && freshRated < brandNew) {
-		t.Fatalf("fresh rated image should be boosted less than an unvoted one, got %v", freshRated)
+	if want := 1 + exploreFreshWeight; mathAbs(freshRated-want) > 0.001 {
+		t.Fatalf("fresh fully-rated image should keep the freshness share %v, got %v", want, freshRated)
 	}
-	// An old image without votes still gets the under-voted signal.
+	// Under-voting dominates: an old image without votes outranks a fresh but
+	// fully-rated one, and its boost is close to the brand-new maximum.
 	unratedOld := exploreBoost(&stale, 0, now)
-	if !(unratedOld > 1 && unratedOld < freshRated) {
-		t.Fatalf("old unvoted image should only keep the under-voted share, got %v", unratedOld)
+	if unratedOld <= freshRated {
+		t.Fatalf("unvoted image should out-boost a rated one regardless of age, got %v <= %v", unratedOld, freshRated)
+	}
+	if want := 1 + exploreUnratedWeight; mathAbs(unratedOld-want) > 0.001 {
+		t.Fatalf("old unvoted image should keep the under-voted share %v, got %v", want, unratedOld)
+	}
+	if gap := brandNew - unratedOld; gap > 0.2 {
+		t.Fatalf("freshness must stay a minor signal, brand-new leads by %v", gap)
 	}
 	// Future timestamps must not produce boosts above the cap.
 	future := exploreImage("future", now.Add(24*time.Hour))
-	if got := exploreBoost(&future, 0, now); mathAbs(got-2.0) > 0.001 {
+	if got := exploreBoost(&future, 0, now); mathAbs(got-brandNew) > 0.001 {
 		t.Fatalf("future created_at should clamp to full freshness, got %v", got)
 	}
 }
 
-func TestInjectExploreEntriesAddsOnlyNewUnratedImages(t *testing.T) {
+func TestInjectExploreEntriesAddsUnratedImagesPreferringFresh(t *testing.T) {
 	now := time.Date(2026, 1, 10, 12, 0, 0, 0, time.UTC)
 	entries := []rankEntry{
 		exploreEntry("winner", 0.5),
@@ -65,30 +74,118 @@ func TestInjectExploreEntriesAddsOnlyNewUnratedImages(t *testing.T) {
 	}
 
 	out := injectExploreEntries(append([]rankEntry(nil), entries...), plan)
-	if len(out) != 4 {
-		t.Fatalf("expected exactly one injected image, got %d entries", len(out))
-	}
 	injected := map[string]rankEntry{}
+	injectedOrder := make([]string, 0, len(out))
 	for _, entry := range out {
 		if entry.Explore {
 			injected[entry.ID] = entry
+			injectedOrder = append(injectedOrder, entry.ID)
 		}
-	}
-	if _, ok := injected["fresh"]; !ok {
-		t.Fatal("fresh unrated image should have been injected")
-	}
-	if _, ok := injected["stale"]; ok {
-		t.Fatal("old image must not be injected")
 	}
 	if _, ok := injected["winner"]; ok {
 		t.Fatal("already ranked image must not be injected twice")
 	}
-	if got := injected["fresh"].orderKey; got <= 0 {
-		t.Fatalf("injected entry needs an ordering key, got %v", got)
+	// Unrated images qualify whatever their age; freshness only decides who is
+	// picked first when the limit is tight.
+	for _, want := range []string{"fresh", "stale"} {
+		if _, ok := injected[want]; !ok {
+			t.Fatalf("unrated image %s should have been injected, got %v", want, injectedOrder)
+		}
 	}
-	if injected["fresh"].Score != 0 {
-		t.Fatalf("injected entry must keep its real score 0, got %v", injected["fresh"].Score)
+	if len(injectedOrder) > 0 && injectedOrder[0] != "fresh" {
+		t.Fatalf("fresh candidates must be injected first, got %v", injectedOrder)
 	}
+	for id, entry := range injected {
+		if entry.orderKey <= 0 {
+			t.Fatalf("injected entry %s needs an ordering key, got %v", id, entry.orderKey)
+		}
+		if entry.Score != 0 {
+			t.Fatalf("injected entry %s must keep its real score 0, got %v", id, entry.Score)
+		}
+		if entry.Boost <= 1 {
+			t.Fatalf("injected entry %s needs a boost > 1, got %v", id, entry.Boost)
+		}
+	}
+}
+
+func TestInjectExploreEntriesTargetsASecondOrThirdOfTheRanking(t *testing.T) {
+	now := time.Date(2026, 1, 10, 12, 0, 0, 0, time.UTC)
+	entries := make([]rankEntry, 30)
+	candidates := make([]store.Image, 0, 30)
+	for i := range entries {
+		entries[i] = exploreEntry(fmt.Sprintf("ranked-%02d", i), 1)
+		candidates = append(candidates, exploreImage(fmt.Sprintf("new-%02d", i), now.Add(-time.Duration(i)*time.Minute)))
+	}
+	plan := &explorePlan{Now: now, Enabled: true, Candidates: candidates}
+
+	out := injectExploreEntries(entries, plan)
+	injected := 0
+	for _, entry := range out {
+		if entry.Explore {
+			injected++
+		}
+	}
+	if want := exploreInjectLimit(len(entries)); injected != want {
+		t.Fatalf("injected %d unrated images, want %d", injected, want)
+	}
+	if share := float64(injected) / float64(len(out)); share < 0.33 || share > 0.5 {
+		t.Fatalf("unrated share %.2f outside the every-second-or-third target", share)
+	}
+}
+
+func TestInterleaveExploreEntriesSpacesUnratedImages(t *testing.T) {
+	entries := make([]rankEntry, 0, 12)
+	for i := 0; i < 8; i++ {
+		entries = append(entries, exploreEntry(fmt.Sprintf("ranked-%02d", i), 1))
+	}
+	for i := 0; i < 4; i++ {
+		explored := exploreEntry(fmt.Sprintf("explore-%02d", i), 0)
+		explored.Explore = true
+		entries = append(entries, explored)
+	}
+
+	out := interleaveExploreEntries(entries)
+	if len(out) != len(entries) {
+		t.Fatalf("expected %d entries, got %d", len(entries), len(out))
+	}
+	seen := map[string]bool{}
+	for i, entry := range out {
+		if seen[entry.ID] {
+			t.Fatalf("entry %s duplicated", entry.ID)
+		}
+		seen[entry.ID] = true
+		if entry.Explore && i > 0 && out[i-1].Explore {
+			t.Fatalf("exploration entries must not cluster: %v", rankIDs(out))
+		}
+	}
+	if first := out[0]; first.Explore {
+		t.Fatalf("the top slot should stay with the best voted image, got %s", first.ID)
+	}
+	top := 0
+	for i := 0; i < 10 && i < len(out); i++ {
+		if out[i].Explore {
+			top++
+		}
+	}
+	if top < 3 || top > 5 {
+		t.Fatalf("first ten slots hold %d unrated images, want about 3-4: %v", top, rankIDs(out))
+	}
+
+	// Deranked entries keep trailing and are never interleaved.
+	deranked := append([]rankEntry(nil), out...)
+	deranked[len(deranked)-1].deranked = true
+	got := interleaveExploreEntries(deranked)
+	if !got[len(got)-1].deranked {
+		t.Fatal("deranked entry must stay at the end")
+	}
+}
+
+func rankIDs(entries []rankEntry) []string {
+	ids := make([]string, 0, len(entries))
+	for _, entry := range entries {
+		ids = append(ids, entry.ID)
+	}
+	return ids
 }
 
 func TestInjectExploreEntriesRespectsTodayFilterAndLimit(t *testing.T) {
@@ -241,8 +338,11 @@ func TestExploreInjectLimit(t *testing.T) {
 	if got := exploreInjectLimit(0); got != 1 {
 		t.Fatalf("expected a floor of 1, got %d", got)
 	}
-	if got := exploreInjectLimit(9); got != 3 {
-		t.Fatalf("expected a third of the ranking, got %d", got)
+	if got := exploreInjectLimit(9); got != 6 {
+		t.Fatalf("expected two unrated images per ranked one, got %d", got)
+	}
+	if got := exploreInjectLimit(10); got != 7 {
+		t.Fatalf("expected a 2/5 final share, got %d", got)
 	}
 	if got := exploreInjectLimit(10_000); got != exploreMaxInject {
 		t.Fatalf("expected the cap %d, got %d", exploreMaxInject, got)

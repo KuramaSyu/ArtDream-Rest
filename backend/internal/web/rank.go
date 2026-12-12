@@ -951,6 +951,9 @@ func (s *Server) rankEntriesForWindow(ctx context.Context, rng rangeWindow, filt
 	}
 	entries = injectExploreEntries(entries, plan)
 	sortRankEntries(entries)
+	// Spread unrated exploration entries so about every second or third slot
+	// holds one instead of all of them clustering at the top.
+	entries = interleaveExploreEntries(entries)
 	s.rankCache.Set(cacheKey, entries, totalVotes)
 	return entries, totalVotes, nil
 }

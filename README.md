@@ -260,19 +260,21 @@ the endpoint still returns as many different images as it can.
 stronger weight so they get seen (and voted on). The backend weights images
 from the moment they are returned:
 
-- **freshness**: an upload counts as new for 7 days and its weight decays
-  linearly from `1` at upload time to `0` after that;
-- **rating**: an image counts as fully rated at 10 votes inside the requested
-  window; fewer votes add up to `1` at zero votes.
+- **rating** (dominant): an image counts as fully rated at 10 votes inside the
+  requested window; fewer votes add up to `1` at zero votes;
+- **freshness** (minor): an upload counts as new for 7 days and its weight
+  decays linearly from `1` at upload time to `0` after that.
 
-The ordering weight is `Score × (1 + 0.6 × freshness + 0.4 × unrated)`, so a
-brand-new unvoted image is weighted twice as strong while old, well-voted
-images keep their exact score. Entries that are already ranked are reweighted,
-and a new image without votes in the window is mixed into the ranking as a
-`"explore": true` entry (at most a third of the ranking, capped at 12 images,
-placed around the leaderboard's mean score). The public `score`, `wins`,
-`losses`, `votes` fields keep reporting the pure vote result; boosted entries
-add a `"boost"` factor.
+The ordering weight is `Score × (1 + 0.1 × freshness + 1.5 × unrated)`, so a
+never-voted image is weighted 2.5x whatever its age (2.6x when it is also
+fresh), while well-voted images keep their exact score and freshness alone never
+buys more than 10%. Entries that are already ranked are reweighted, and unrated
+library images are mixed in as `"explore": true` entries around the
+leaderboard's mean score — enough for an unrated image in roughly every second
+or third slot of the assembled ranking (2/3 of the ranked count, capped at 50).
+Those entries are spread evenly through the top of the ranking instead of
+clustering at the top. The public `score`, `wins`, `losses`, `votes` fields keep
+reporting the pure vote result; boosted entries add a `"boost"` factor.
 
 Exploration is **enabled by default**. Disable it per request with
 `explore=false` (aliases `preferNew`, `preferFresh`, `exploreNew`).
