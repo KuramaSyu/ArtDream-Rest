@@ -628,19 +628,18 @@ export function RankPage() {
           >
             Skip pair
           </Button>
-          <Tooltip title="How ranking works">
-            <IconButton
-              size="small"
-              aria-label="Show ranking instructions"
-              onClick={() => {
-                setActiveZone(null);
-                setZonePreviewOpen(true);
-              }}
-              sx={{ display: { xs: "inline-flex", md: "none" } }}
-            >
-              <HelpOutlineRounded />
-            </IconButton>
-          </Tooltip>
+          <Button
+            size="small"
+            startIcon={<HelpOutlineRounded />}
+            aria-label="Show ranking instructions"
+            onClick={() => {
+              setActiveZone(null);
+              setZonePreviewOpen(true);
+            }}
+            sx={{ textTransform: "none", fontWeight: 600 }}
+          >
+            How it works
+          </Button>
         </Box>
       </Box>
 
@@ -1036,55 +1035,66 @@ export function RankPage() {
         >
           Click a row to rate.
         </Typography>
-        <Box sx={{ display: "grid", gap: 0.7, mb: 2.4 }}>
-          {rateHints.map((hint, index) => (
-            <Accordion
-              key={hint.key}
-              disableGutters
-              elevation={0}
+        <Accordion
+          disableGutters
+          elevation={0}
+          sx={{
+            mb: 2.4,
+            borderRadius: "14px !important",
+            background: alpha(text, 0.035),
+            border: `1px solid ${alpha(text, 0.08)}`,
+            "&::before": { display: "none" },
+            "&.Mui-expanded": { margin: 0 },
+          }}
+        >
+          <AccordionSummary
+            expandIcon={<ExpandMoreRounded sx={{ fontSize: 20 }} />}
+            sx={{
+              minHeight: 0,
+              px: 1.3,
+              "& .MuiAccordionSummary-content": { my: 1 },
+              "&.Mui-expanded": { minHeight: 0 },
+            }}
+          >
+            <Typography
               sx={{
-                borderRadius: "14px !important",
-                background:
-                  index === 2 ? alpha(text, 0.085) : alpha(text, 0.035),
-                border: `1px solid ${alpha(text, index === 2 ? 0.14 : 0.06)}`,
-                "&::before": { display: "none" },
-                "&.Mui-expanded": { margin: 0 },
+                fontSize: "0.78rem",
+                fontWeight: 700,
+                letterSpacing: "0.12em",
+                textTransform: "uppercase",
               }}
             >
-              <AccordionSummary
-                expandIcon={<ExpandMoreRounded sx={{ fontSize: 20 }} />}
-                sx={{
-                  minHeight: 0,
-                  px: 1.3,
-                  "& .MuiAccordionSummary-content": { my: 1 },
-                  "&.Mui-expanded": { minHeight: 0 },
-                }}
-              >
-                <Typography
-                  sx={{
-                    fontSize: "0.72rem",
-                    fontWeight: 700,
-                    letterSpacing: "0.12em",
-                    textTransform: "uppercase",
-                  }}
-                >
-                  {hint.label}
-                </Typography>
-              </AccordionSummary>
-              <AccordionDetails sx={{ pt: 0, px: 1.3, pb: 1.2 }}>
-                <Typography
-                  sx={{
-                    fontSize: { xs: "0.78rem", sm: "0.84rem" },
-                    color: "text.secondary",
-                    lineHeight: 1.3,
-                  }}
-                >
-                  <HintDescription hint={hint} />
-                </Typography>
-              </AccordionDetails>
-            </Accordion>
-          ))}
-        </Box>
+              Help
+            </Typography>
+          </AccordionSummary>
+          <AccordionDetails sx={{ pt: 0, px: 1.3, pb: 1.2 }}>
+            <Box sx={{ display: "grid", gap: 1 }}>
+              {rateHints.map((hint) => (
+                <Box key={hint.key}>
+                  <Typography
+                    sx={{
+                      fontSize: "0.72rem",
+                      fontWeight: 700,
+                      letterSpacing: "0.1em",
+                      textTransform: "uppercase",
+                    }}
+                  >
+                    {hint.label}
+                  </Typography>
+                  <Typography
+                    sx={{
+                      fontSize: { xs: "0.78rem", sm: "0.84rem" },
+                      color: "text.secondary",
+                      lineHeight: 1.3,
+                    }}
+                  >
+                    <HintDescription hint={hint} />
+                  </Typography>
+                </Box>
+              ))}
+            </Box>
+          </AccordionDetails>
+        </Accordion>
         <Button
           fullWidth
           size="large"
