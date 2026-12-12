@@ -9,11 +9,11 @@ import {
   DialogContent,
   DialogTitle,
   Divider,
+  Drawer,
   FormControlLabel,
   IconButton,
   MenuItem,
   TextField,
-  ThemeProvider,
   Tooltip,
   Typography,
   alpha,
@@ -21,8 +21,6 @@ import {
   useTheme,
 } from "@mui/material";
 import {
-  ArrowLeftRounded,
-  ArrowRightRounded,
   AutoAwesomeRounded,
   CloseRounded,
   CloudUploadOutlined,
@@ -33,7 +31,6 @@ import {
 } from "@mui/icons-material";
 import { AnimatePresence, motion } from "framer-motion";
 import { useNavigate } from "react-router-dom";
-import type { Theme } from "@mui/material/styles";
 import { api, ApiError, imageVariant } from "../api/client";
 import type {
   ImageItem,
@@ -46,7 +43,7 @@ import { useAuth } from "../auth/AuthContext";
 import { EmptyState, LoadingView } from "../components/Loading";
 import { PageShell } from "../components/PageShell";
 import { useToast } from "../components/Feedback";
-import { useImageTheme, useStageImage } from "../theme/ThemeHost";
+import { useStageImage } from "../theme/ThemeHost";
 import { useFrontendConfig } from "../config/FrontendConfig";
 import {
   getAnonymousVoterId,
@@ -84,13 +81,84 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => window.setTimeout(resolve, ms));
 }
 
-const FIVE_RATE_HINTS = [
-  { key: "1", label: "left" },
-  { key: "2", label: "lean left" },
-  { key: "3", label: "even" },
-  { key: "4", label: "lean right" },
-  { key: "5", label: "right" },
-] as const;
+type RateHint = {
+  key: string;
+  label: string;
+  description: string;
+  emphasis?: string;
+};
+
+const WIDE_RATE_HINTS: readonly RateHint[] = [
+  {
+    key: "1",
+    label: "left",
+    description: "You like the left image a lot more.",
+    emphasis: "a lot",
+  },
+  {
+    key: "2",
+    label: "lean left",
+    description: "You like the left image a little more.",
+    emphasis: "a little",
+  },
+  { key: "3", label: "even", description: "You can't really decide." },
+  {
+    key: "4",
+    label: "lean right",
+    description: "You like the right image a little more.",
+    emphasis: "a little",
+  },
+  {
+    key: "5",
+    label: "right",
+    description: "You like the right image a lot more.",
+    emphasis: "a lot",
+  },
+];
+
+const NARROW_RATE_HINTS: readonly RateHint[] = [
+  {
+    key: "1",
+    label: "top",
+    description: "You like the upper image a lot more.",
+    emphasis: "a lot",
+  },
+  {
+    key: "2",
+    label: "top-ish",
+    description: "You like the upper image a little more.",
+    emphasis: "a little",
+  },
+  { key: "3", label: "middle", description: "You can't really decide." },
+  {
+    key: "4",
+    label: "bottom-ish",
+    description: "You like the bottom image a little more.",
+    emphasis: "a little",
+  },
+  {
+    key: "5",
+    label: "bottom",
+    description: "You like the bottom image a lot more.",
+    emphasis: "a lot",
+  },
+];
+
+function HintDescription({ hint }: { hint: RateHint }) {
+  const marker = hint.emphasis;
+  if (!marker) return <>{hint.description}</>;
+  const index = hint.description.indexOf(marker);
+  if (index < 0) return <>{hint.description}</>;
+  return (
+    <>
+      {hint.description.slice(0, index)}
+      <Box component="strong" sx={{ fontWeight: 750, color: "text.primary" }}>
+        {marker}
+      </Box>
+      {hint.description.slice(index + marker.length)}
+    </>
+  );
+}
 
 function Keycap({ children }: { children: string }) {
   const theme = useTheme();
@@ -119,144 +187,18 @@ function Keycap({ children }: { children: string }) {
   );
 }
 
-type ZoneButtonProps = {
-  hint: (typeof FIVE_RATE_HINTS)[number];
-  rating: number;
-  active: boolean;
-  disabled: boolean;
-  onHover: () => void;
-  onLeave: () => void;
-  onPick: () => void;
-};
-
-/**
- * One of the five rating columns. It renders inside a per-button
- * ThemeProvider, so its palette is the artwork it favours and stays stable
- * while the pointer moves across the page.
- */
-function ZoneButton({
-  hint,
-  rating,
-  active,
-  disabled,
-  onHover,
-  onLeave,
-  onPick,
-}: ZoneButtonProps) {
-  const theme = useTheme();
-  const tint =
-    rating < 3
-      ? theme.palette.primary.main
-      : rating > 3
-        ? theme.palette.secondary.main
-        : theme.palette.text.primary;
-  return (
-    <Box
-      role="button"
-      tabIndex={disabled ? -1 : 0}
-      aria-disabled={disabled}
-      aria-label={`Rate ${rating} of 5, ${hint.label}`}
-      onMouseEnter={() => {
-        if (!disabled) onHover();
-      }}
-      onFocus={() => {
-        if (!disabled) onHover();
-      }}
-      onBlur={onLeave}
-      onClick={() => {
-        if (!disabled) onPick();
-      }}
-      onKeyDown={(event) => {
-        if (event.key === "Enter" || event.key === " ") {
-          event.preventDefault();
-          if (!disabled) onPick();
-        }
-      }}
-      sx={{
-        position: "relative",
-        display: "flex",
-        flexDirection: "column",
-        alignItems: "center",
-        justifyContent: "center",
-        gap: { xs: 0.35, md: 0.5 },
-        minHeight: { xs: 40, md: 86 },
-        px: { xs: 0.4, md: 1.5 },
-        borderRadius: 3,
-        cursor: disabled ? "default" : "pointer",
-        outline: "none",
-        background: active
-          ? `linear-gradient(135deg, ${alpha(tint, 0.3)}, ${alpha(tint, 0.1)})`
-          : alpha(theme.palette.text.primary, 0.035),
-        border: active
-          ? `1.5px solid ${alpha(tint, 0.85)}`
-          : `1.5px solid ${alpha(theme.palette.text.primary, 0.09)}`,
-        boxShadow: active ? `0 14px 38px ${alpha(tint, 0.28)}` : "none",
-        transform: active ? "translateY(-2px)" : "none",
-        transition:
-          "background 180ms ease, border-color 180ms ease, transform 180ms ease, box-shadow 180ms ease",
-        "&:focus-visible": {
-          boxShadow: `0 0 0 2px ${alpha(tint, 0.9)}`,
-        },
-      }}
-    >
-      <Box
-        component="span"
-        sx={{
-          fontSize: { xs: "1.15rem", md: "1.7rem" },
-          fontWeight: 700,
-          lineHeight: 1,
-          color: active ? tint : "text.primary",
-          opacity: active ? 1 : 0.9,
-        }}
-      >
-        {rating}
-      </Box>
-      <Box
-        component="span"
-        sx={{
-          display: { xs: "none", md: "block" },
-          fontSize: "0.6rem",
-          letterSpacing: "0.12em",
-          textTransform: "uppercase",
-          color: "text.secondary",
-          opacity: active ? 0.95 : 0.6,
-          whiteSpace: "nowrap",
-        }}
-      >
-        {hint.label}
-      </Box>
-    </Box>
-  );
-}
-
 type DuelPanelProps = {
   leftName: string;
   rightName: string;
-  disabled: boolean;
   zone: number | null;
-  onZoneChange: (zone: number | null) => void;
-  onPick: (side: Side) => void;
-  onRate: (rating: number) => void;
-  leftTheme: Theme | null;
-  rightTheme: Theme | null;
-  tieTheme: Theme | null;
+  hints: readonly RateHint[];
 };
 
-function DuelPanel({
-  leftName,
-  rightName,
-  disabled,
-  zone,
-  onZoneChange,
-  onPick,
-  onRate,
-  leftTheme,
-  rightTheme,
-  tieTheme,
-}: DuelPanelProps) {
-  const theme = useTheme();
+/** Compact verdict readout below the artwork. Voting happens directly on the
+ *  image zones, so there are intentionally no separate vote buttons here. */
+function DuelPanel({ leftName, rightName, zone, hints }: DuelPanelProps) {
   const activeZone = zone;
-  const activeHint = activeZone !== null ? FIVE_RATE_HINTS[activeZone - 1] : null;
+  const activeHint = activeZone !== null ? hints[activeZone - 1] : null;
 
   return (
     <>
@@ -266,19 +208,11 @@ function DuelPanel({
           alignItems: "center",
           justifyContent: "space-between",
           gap: 2,
-          mb: 1.4,
         }}
       >
-        <Box sx={{ display: "flex", alignItems: "center", gap: 1, minWidth: 0 }}>
-          <Tooltip title="A tiny nod for the left image">
-            <IconButton size="small" onClick={() => onPick("left")} disabled={disabled}>
-              <ArrowLeftRounded />
-            </IconButton>
-          </Tooltip>
-          <Typography noWrap sx={{ fontSize: "0.85rem", fontWeight: 600, opacity: 0.8 }}>
-            {leftName}
-          </Typography>
-        </Box>
+        <Typography noWrap sx={{ fontSize: "0.85rem", fontWeight: 600, opacity: 0.8 }}>
+          {leftName}
+        </Typography>
         <Box sx={{ flexShrink: 0, textAlign: "center" }}>
           <Typography
             className="display"
@@ -290,51 +224,12 @@ function DuelPanel({
             {activeZone !== null ? `${activeZone}/5` : "1 — 5"}
           </Typography>
         </Box>
-        <Box sx={{ display: "flex", alignItems: "center", gap: 1, minWidth: 0 }}>
-          <Typography
-            noWrap
-            sx={{ fontSize: "0.85rem", fontWeight: 600, opacity: 0.8, textAlign: "right" }}
-          >
-            {rightName}
-          </Typography>
-          <Tooltip title="A tiny nod for the right image">
-            <IconButton size="small" onClick={() => onPick("right")} disabled={disabled}>
-              <ArrowRightRounded />
-            </IconButton>
-          </Tooltip>
-        </Box>
-      </Box>
-
-      <Box
-        aria-label="Five quick verdict areas"
-        sx={{
-          display: "grid",
-          gridTemplateColumns: { xs: "1fr", md: "repeat(5, minmax(0, 1fr))" },
-          gap: { xs: 0.55, md: 1 },
-          mb: 0.4,
-          opacity: disabled ? 0.55 : 1,
-          transition: "opacity 180ms ease",
-        }}
-        onMouseLeave={() => onZoneChange(null)}
-      >
-        {FIVE_RATE_HINTS.map((hint, index) => {
-          const rating = index + 1;
-          const themeForButton =
-            rating < 3 ? leftTheme : rating > 3 ? rightTheme : tieTheme;
-          return (
-            <ThemeProvider key={hint.key} theme={themeForButton ?? theme}>
-              <ZoneButton
-                hint={hint}
-                rating={rating}
-                active={activeZone === rating}
-                disabled={disabled}
-                onHover={() => onZoneChange(rating)}
-                onLeave={() => onZoneChange(null)}
-                onPick={() => onRate(rating)}
-              />
-            </ThemeProvider>
-          );
-        })}
+        <Typography
+          noWrap
+          sx={{ fontSize: "0.85rem", fontWeight: 600, opacity: 0.8, textAlign: "right" }}
+        >
+          {rightName}
+        </Typography>
       </Box>
 
       <Box
@@ -349,7 +244,7 @@ function DuelPanel({
         }}
       >
         <Typography sx={{ fontSize: "0.7rem", color: "text.secondary", opacity: 0.65 }}>
-          Click a column for 1–5
+          Click the artwork for 1–5
         </Typography>
         <Divider orientation="vertical" flexItem sx={{ opacity: 0.2, alignSelf: "stretch" }} />
         <Typography sx={{ fontSize: "0.7rem", color: "text.secondary", opacity: 0.65 }}>
@@ -373,7 +268,7 @@ function DuelPanel({
           opacity: 0.72,
         }}
       >
-        Tap a row in the artwork or a number here.
+        Tap a row on an artwork to rate it.
       </Typography>
     </>
   );
@@ -390,6 +285,7 @@ export function RankPage() {
   const { config: frontendConfig, loading: frontendConfigLoading } = useFrontendConfig();
   const rankingAnonymized = frontendConfig.rankingAnonymized;
   const hideAuthors = frontendConfigLoading || rankingAnonymized;
+  const rateHints = isWideLayout ? WIDE_RATE_HINTS : NARROW_RATE_HINTS;
 
   const [modes, setModes] = useState<VoteMode[]>([]);
   const [pair, setPair] = useState<ImageItem[]>([]);
@@ -438,7 +334,6 @@ export function RankPage() {
   const startedAt = useRef(Date.now());
   const lastPickedSide = useRef<Side>("left");
   const [themeSide, setThemeSide] = useState<Side>("left");
-  const [baseSide, setBaseSide] = useState<Side>("left");
   const ratingFromPoint = useCallback(
     (clientX: number, clientY: number, element: HTMLElement) => {
       const rect = element.getBoundingClientRect();
@@ -461,11 +356,6 @@ export function RankPage() {
   const activeSide: Side | null =
     activeZone === null || activeZone === 3 ? null : activeZone < 3 ? "left" : "right";
   const pairUrls = useMemo(() => pair.map((item) => item.url), [pair]);
-  // Build both palettes once per pair. The five rating buttons then use their
-  // own ThemeProvider, so hovering does not regenerate their colours.
-  const leftTheme = useImageTheme(pair[0]?.url);
-  const rightTheme = useImageTheme(pair[1]?.url);
-  const tieTheme = baseSide === "left" ? leftTheme : rightTheme;
   // The palette follows the image the user is hovering/clicking. On a fresh
   // pair it follows whichever side was clicked last.
   const themeUrl = themeSide === "left" ? pair[0]?.url : pair[1]?.url;
@@ -508,7 +398,6 @@ export function RankPage() {
         items = await api.randomImages(2, [], undefined, requestFilters);
       }
       setThemeSide(lastPickedSide.current);
-      setBaseSide(lastPickedSide.current);
       setPair(items);
       setPicked(null);
       setActiveZone(null);
@@ -540,6 +429,11 @@ export function RankPage() {
     setActiveZone(null);
   }, [loading, pair.length]);
 
+  const closeGuide = () => {
+    setZonePreviewOpen(false);
+    setActiveZone(null);
+  };
+
   const submitVote = useCallback(
     async (payload: Omit<VotePayload, "leftImageId" | "rightImageId">) => {
       if (pair.length < 2 || voting) return;
@@ -568,17 +462,19 @@ export function RankPage() {
           payload.mode === fiveMode.name && payload.value !== undefined && fiveSpan > 0
             ? (payload.value - fiveMode.minValue) / fiveSpan
             : null;
+        const firstLabel = isWideLayout ? "Left" : "Top";
+        const secondLabel = isWideLayout ? "Right" : "Bottom";
         notify(
           isTie
             ? "Draw."
             : fiveRelative !== null
               ? fiveRelative < 0.01
-                ? "Left wins."
+                ? `${firstLabel} wins.`
                 : fiveRelative < 0.5
-                  ? "Left, barely."
+                  ? `${firstLabel}, barely.`
                   : fiveRelative > 0.99
-                    ? "Right wins."
-                    : "Right, barely."
+                    ? `${secondLabel} wins.`
+                    : `${secondLabel}, barely.`
               : "Saved.",
           "success",
         );
@@ -594,7 +490,7 @@ export function RankPage() {
         setVoting(false);
       }
     },
-    [loadPair, notify, pair, user, voting],
+    [isWideLayout, loadPair, notify, pair, user, voting],
   );
 
   const pick = (side: Side) => {
@@ -985,29 +881,24 @@ export function RankPage() {
                       position: "absolute",
                       inset: 0,
                       zIndex: 6,
-                      display: "grid",
-                      gridTemplateColumns: {
-                        xs: "1fr",
-                        md: "repeat(5, minmax(0, 1fr))",
-                      },
-                      gridTemplateRows: {
-                        xs: "repeat(5, minmax(0, 1fr))",
-                        md: "1fr",
-                      },
+                      display: "flex",
+                      flexDirection: { xs: "column", md: "row" },
                       borderRadius: "22px",
                       overflow: "hidden",
                       background: alpha(theme.palette.background.default, 0.42),
                     }}
                   >
-                    {FIVE_RATE_HINTS.map((hint, index) => (
+                    {rateHints.map((hint, index) => (
                       <Box
                         key={hint.key}
                         sx={{
+                          flex: 1,
+                          minHeight: 0,
                           display: "flex",
-                          flexDirection: { xs: "row", md: "column" },
+                          flexDirection: "column",
                           alignItems: "center",
                           justifyContent: "center",
-                          gap: { xs: 1.2, md: 0.6 },
+                          gap: { xs: 0.5, md: 0.6 },
                           border: `1px solid ${alpha(text, 0.14)}`,
                           background:
                             index % 2 === 0
@@ -1037,51 +928,6 @@ export function RankPage() {
                         </Typography>
                       </Box>
                     ))}
-
-                    <Box
-                      sx={{
-                        position: "absolute",
-                        left: "50%",
-                        bottom: 14,
-                        transform: "translateX(-50%)",
-                        width: { xs: "calc(100% - 28px)", sm: "auto" },
-                        maxWidth: 430,
-                        p: 1.8,
-                        borderRadius: 3,
-                        textAlign: "center",
-                        background: alpha(theme.palette.background.default, 0.92),
-                        border: `1px solid ${alpha(text, 0.16)}`,
-                        boxShadow: `0 20px 50px ${alpha(black, 0.45)}`,
-                      }}
-                    >
-                      <Typography sx={{ fontWeight: 700, fontSize: "0.92rem" }}>
-                        {isWideLayout ? "Click a column" : "Tap a row"}
-                      </Typography>
-                      <Typography
-                        sx={{
-                          mt: 0.25,
-                          mb: 1.2,
-                          fontSize: "0.76rem",
-                          color: "text.secondary",
-                        }}
-                      >
-                        {isWideLayout
-                          ? "1 = far left · 5 = far right"
-                          : "1 = top · 5 = bottom"}
-                      </Typography>
-                      <Button
-                        size="small"
-                        variant="contained"
-                        disableElevation
-                        onClick={() => {
-                          setZonePreviewOpen(false);
-                          setActiveZone(null);
-                        }}
-                        sx={{ borderRadius: 99, px: 2.4, textTransform: "none" }}
-                      >
-                        Got it
-                      </Button>
-                    </Box>
                   </Box>
                 )}
 
@@ -1104,14 +950,8 @@ export function RankPage() {
             <DuelPanel
               leftName={leftName}
               rightName={rightName}
-              disabled={voting || zonePreviewOpen}
               zone={activeZone}
-              onZoneChange={previewZone}
-              onPick={pick}
-              onRate={rateFive}
-              leftTheme={leftTheme}
-              rightTheme={rightTheme}
-              tieTheme={tieTheme}
+              hints={rateHints}
             />
           </Box>
         </>
@@ -1126,6 +966,122 @@ export function RankPage() {
           </Typography>
         </Box>
       )}
+
+      <Drawer
+        anchor="bottom"
+        open={zonePreviewOpen}
+        onClose={closeGuide}
+        PaperProps={{
+          sx: {
+            width: "100%",
+            maxWidth: { sm: 560, md: 680 },
+            mx: "auto",
+            overflow: "hidden",
+            border: `1px solid ${alpha(text, 0.16)}`,
+            borderBottom: "none",
+            borderTopLeftRadius: { xs: 28, sm: 34 },
+            borderTopRightRadius: { xs: 28, sm: 34 },
+            background: alpha(theme.palette.background.default, 0.98),
+            backgroundImage: "none",
+            boxShadow: `0 -24px 70px ${alpha(black, 0.6)}`,
+            p: { xs: 2.4, sm: 3.4 },
+            pb: { xs: "calc(24px + env(safe-area-inset-bottom))", sm: 3.4 },
+          },
+        }}
+      >
+        <Box
+          sx={{
+            width: 46,
+            height: 4,
+            borderRadius: 99,
+            mx: "auto",
+            mb: 2.2,
+            background: alpha(text, 0.24),
+          }}
+        />
+        <Typography
+          className="display"
+          sx={{
+            fontSize: { xs: "1.9rem", sm: "2.4rem" },
+            lineHeight: 1.02,
+            fontWeight: 650,
+            textAlign: "center",
+            mb: 2.2,
+          }}
+        >
+          {isWideLayout ? "Click a column to rate" : "Tap a row to rate"}
+        </Typography>
+        <Box sx={{ display: "grid", gap: 0.8, mb: 2.4 }}>
+          {rateHints.map((hint, index) => (
+            <Box
+              key={hint.key}
+              sx={{
+                display: "flex",
+                alignItems: "center",
+                gap: 1.5,
+                p: { xs: 1, sm: 1.2 },
+                borderRadius: 2.5,
+                background:
+                  index === 2 ? alpha(text, 0.085) : alpha(text, 0.035),
+                border: `1px solid ${alpha(text, index === 2 ? 0.14 : 0.06)}`,
+              }}
+            >
+              <Box
+                sx={{
+                  width: 34,
+                  height: 34,
+                  flexShrink: 0,
+                  display: "grid",
+                  placeItems: "center",
+                  borderRadius: "50%",
+                  background: alpha(text, 0.09),
+                  fontWeight: 750,
+                  fontSize: "1rem",
+                }}
+              >
+                {index + 1}
+              </Box>
+              <Box sx={{ minWidth: 0 }}>
+                <Typography
+                  sx={{
+                    fontSize: "0.72rem",
+                    fontWeight: 700,
+                    letterSpacing: "0.12em",
+                    textTransform: "uppercase",
+                  }}
+                >
+                  {hint.label}
+                </Typography>
+                <Typography
+                  sx={{
+                    fontSize: { xs: "0.78rem", sm: "0.84rem" },
+                    color: "text.secondary",
+                    lineHeight: 1.3,
+                  }}
+                >
+                  <HintDescription hint={hint} />
+                </Typography>
+              </Box>
+            </Box>
+          ))}
+        </Box>
+        <Button
+          fullWidth
+          size="large"
+          variant="contained"
+          disableElevation
+          onClick={closeGuide}
+          sx={{
+            borderRadius: 99,
+            py: 1.3,
+            fontSize: "1rem",
+            fontWeight: 700,
+            textTransform: "none",
+          }}
+        >
+          Got it
+        </Button>
+      </Drawer>
 
       <Dialog
         fullScreen
