@@ -15,6 +15,8 @@ export function RankPage() {
   return (
     <PageShell maxWidth="xl">
       <RankHeader
+        setName={rank.setInfo?.name}
+        setSlug={rank.setSlug}
         anonymized={rank.rankingAnonymized}
         filtersActive={rank.filters.filtersActive}
         loading={rank.loading}

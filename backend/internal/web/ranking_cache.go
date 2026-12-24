@@ -170,6 +170,11 @@ func rankingCacheKey(strategy rankingStrategy, rng rangeWindow, filter store.Vot
 	}
 	write("from", fromKey)
 	write("to", toKey)
+	if filter.SetID != nil {
+		write("set", strconv.FormatInt(*filter.SetID, 10))
+	} else {
+		write("set", "*")
+	}
 	write("mode", filter.Mode)
 	write("author", filter.Author)
 	write("titleRegex", filter.TitleRegex)

@@ -11,6 +11,8 @@ export type ImageVisibility = "all" | "public" | "private";
 
 /** Filters accepted by the public image listing, pair and ranking requests. */
 export interface ImageRequestFilters {
+  /** Ranking set slug. Omit or use "global" for the default ranking. */
+  set?: string;
   /** Public-service provenance filter. Omit to use the admin default. */
   visibility?: ImageVisibility;
   /** Case-insensitive substring match against the optional service name. */
@@ -62,6 +64,8 @@ export type VoteWinner = "left" | "right" | "tie";
 
 export interface Vote {
   id: number;
+  /** 0/omitted = Global; otherwise the ranking set the vote belongs to. */
+  setId?: number;
   modeId: number;
   modeName: string;
   leftImageId: string;
@@ -244,6 +248,8 @@ export interface RankQuery extends ImageRequestFilters {
 }
 
 export interface VotePayload {
+  /** Ranking set slug; omitted means Global. */
+  set?: string;
   mode: string;
   leftImageId: string;
   rightImageId: string;
@@ -274,6 +280,25 @@ export interface VoteUpdatePayload {
   maxValue?: number;
   metadata?: Record<string, unknown>;
   durationMs?: number;
+}
+
+export interface RankingSet {
+  id: number;
+  slug: string;
+  name: string;
+  description: string;
+  imageCount: number;
+  isGlobal?: boolean;
+  createdAt?: string;
+  createdBy?: number;
+  imageIds?: string[];
+}
+
+export interface SetOverviewResponse {
+  set: RankingSet;
+  strategy: RankStrategy;
+  totalVotes: number;
+  images: RankEntry[];
 }
 
 export interface AdminFilter extends ImageRequestFilters {

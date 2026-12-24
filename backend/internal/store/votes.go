@@ -112,6 +112,7 @@ func (s *Store) UpdateVote(ctx context.Context, v *Vote) error {
 	err := s.dbWithContext(ctx).Model(&voteRow{}).
 		Where("id = ?", v.ID).
 		Updates(map[string]any{
+			"set_id":          v.SetID,
 			"mode_id":         v.ModeID,
 			"mode_name":       v.ModeName,
 			"left_image_id":   v.LeftImageID,
@@ -323,6 +324,9 @@ func findVotes(q *gorm.DB) ([]Vote, error) {
 
 func buildVoteQuery(db *gorm.DB, f VoteFilter) *gorm.DB {
 	q := db.Model(&voteRow{})
+	if f.SetID != nil {
+		q = q.Where("set_id = ?", *f.SetID)
+	}
 	if f.From != nil {
 		q = q.Where("created_at >= ?", *f.From)
 	}

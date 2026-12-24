@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useMediaQuery, useTheme } from "@mui/material";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useParams } from "react-router-dom";
 import { api, ApiError } from "../../api/client";
-import type { VoteMode, VotePayload } from "../../api/types";
+import type { RankingSet, VoteMode, VotePayload } from "../../api/types";
 import { useAuth } from "../../auth/AuthContext";
 import { useToast } from "../../components/Feedback";
 import { useStageImage } from "../../theme/ThemeHost";
@@ -38,6 +38,8 @@ function sleep(ms: number): Promise<void> {
 /** State and actions for the ranking page, kept out of the JSX tree. */
 export function useRankPage() {
   const navigate = useNavigate();
+  const { slug: slugParam } = useParams<{ slug: string }>();
+  const setSlug = slugParam || "global";
   const { user } = useAuth();
   const { notify } = useToast();
   const theme = useTheme();
@@ -48,14 +50,33 @@ export function useRankPage() {
   const rateHints = isWideLayout ? WIDE_RATE_HINTS : NARROW_RATE_HINTS;
 
   const filters = useRankFilters(user);
+  const pairFilters = useMemo(
+    () => ({ ...filters.requestFilters, set: setSlug }),
+    [filters.requestFilters, setSlug],
+  );
   const interaction = useRankInteraction(isWideLayout);
-  const feed = useRankPairFeed(filters.requestFilters, interaction.resetForPair);
+  const feed = useRankPairFeed(pairFilters, interaction.resetForPair);
   const fullscreen = useFullscreenPreview();
   const guide = useRankGuide(!feed.loading && feed.pair.length >= 2);
   const [voting, setVoting] = useState(false);
   const [modes, setModes] = useState<VoteMode[]>([]);
+  const [setInfo, setSetInfo] = useState<RankingSet | null>(null);
 
   const { pair, loading, error, recent, loadPair, retry, skip, rememberPair } = feed;
+
+  useEffect(() => {
+    let cancelled = false;
+    setSetInfo(null);
+    api
+      .set(setSlug)
+      .then((result) => {
+        if (!cancelled) setSetInfo(result);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [setSlug]);
 
   useEffect(() => {
     let cancelled = false;
@@ -111,6 +132,7 @@ export function useRankPage() {
       // local copy carries the anonymous identity so it can be claimed later.
       const votePayload: VotePayload = {
         ...payload,
+        set: setSlug,
         leftImageId: left.id,
         rightImageId: right.id,
         durationMs: elapsedMs(),
@@ -162,6 +184,7 @@ export function useRankPage() {
     [
       pair,
       voting,
+      setSlug,
       elapsedMs,
       user,
       rememberPair,
@@ -226,6 +249,8 @@ export function useRankPage() {
 
   return {
     user,
+    setSlug,
+    setInfo,
     isWideLayout,
     rankingAnonymized,
     hideAuthors,
@@ -256,6 +281,6 @@ export function useRankPage() {
     markFullscreenLoaded: fullscreen.markLoaded,
     filters,
     goSubmit: () => navigate("/submit"),
-    goLogin: () => navigate("/login?next=/rank"),
+    goLogin: () => navigate(`/login?next=${encodeURIComponent(`/ranking/${setSlug}`)}`),
   };
 }

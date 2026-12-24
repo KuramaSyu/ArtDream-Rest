@@ -5,7 +5,15 @@ import {
   alpha,
   useTheme,
   CircularProgress,
+  Dialog,
+  DialogContent,
+  DialogTitle,
+  Divider,
   IconButton,
+  List,
+  ListItemButton,
+  ListItemText,
+  Button,
   InputAdornment,
   Menu,
   MenuItem,
@@ -28,7 +36,7 @@ import {
 import { AnimatePresence, motion } from "framer-motion";
 import { useNavigate } from "react-router-dom";
 import { api, ApiError, imageVariant } from "../api/client";
-import type { RankEntry, RankSource, TimeRange } from "../api/types";
+import type { RankEntry, RankSource, RankingSet, TimeRange } from "../api/types";
 import { useAuth } from "../auth/AuthContext";
 import { Logo } from "../components/Logo";
 import { Navigation } from "../components/Navigation";
@@ -108,6 +116,8 @@ export function LandingPage() {
   const [qualityMenu, setQualityMenu] = useState<HTMLElement | null>(null);
   const [slideCount, setSlideCount] = useState<HomeSlideCount>(readHomeSlideCount);
   const [slidesMenu, setSlidesMenu] = useState<HTMLElement | null>(null);
+  const [sets, setSets] = useState<RankingSet[]>([]);
+  const [setPickerOpen, setSetPickerOpen] = useState(false);
 
   const needsSetup = status === "ready" && needsBootstrap;
   // Prefer the period the smart ladder actually used, unless it fell back to
@@ -119,6 +129,19 @@ export function LandingPage() {
   // rebuilds the palette on every slide switch instead of picking one image
   // from the whole slideshow once.
   useStageImages(current ? [current.url] : []);
+
+  useEffect(() => {
+    let cancelled = false;
+    api
+      .sets()
+      .then((result) => {
+        if (!cancelled) setSets(result);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -219,7 +242,7 @@ export function LandingPage() {
   };
 
   const start = () => {
-    navigate("/rank");
+    navigate("/ranking/global");
   };
 
   return (
@@ -357,15 +380,43 @@ export function LandingPage() {
                   flexWrap: "wrap",
                 }}
               >
-                <ThemeButton
-                  tone="hero"
-                  glow
-                  onClick={start}
-                  size="large"
-                  endIcon={<ArrowForwardRounded />}
+                <Tooltip
+                  arrow
+                  enterDelay={300}
+                  title={
+                    <Box sx={{ display: "flex", alignItems: "center", gap: 1, py: 0.25 }}>
+                      <span>Start the Global ranking</span>
+                      <Button
+                        size="small"
+                        variant="outlined"
+                        color="inherit"
+                        onClick={() => setSetPickerOpen(true)}
+                        sx={{
+                          borderRadius: 99,
+                          textTransform: "none",
+                          py: 0.2,
+                          px: 1.2,
+                          minWidth: 0,
+                          fontSize: "0.72rem",
+                          fontWeight: 700,
+                          whiteSpace: "nowrap",
+                        }}
+                      >
+                        Select set
+                      </Button>
+                    </Box>
+                  }
                 >
-                  Rank images
-                </ThemeButton>
+                  <ThemeButton
+                    tone="hero"
+                    glow
+                    onClick={start}
+                    size="large"
+                    endIcon={<ArrowForwardRounded />}
+                  >
+                    Rank images
+                  </ThemeButton>
+                </Tooltip>
                 <ThemeButton
                   tone="glass"
                   onClick={() => navigate("/submit")}
@@ -380,7 +431,7 @@ export function LandingPage() {
                 <Box sx={{ mt: 2.6, display: "flex", gap: 2, justifyContent: "center" }}>
                   <ThemeButton
                     tone="ghost"
-                    onClick={() => navigate("/login?next=/rank")}
+                    onClick={() => navigate("/login?next=/ranking/global")}
                     size="small"
                     startIcon={<LoginRounded sx={{ fontSize: 16 }} />}
                   >
@@ -627,6 +678,38 @@ export function LandingPage() {
           <CircularProgress size={18} thickness={4} />
         </Box>
       )}
+
+      <Dialog
+        open={setPickerOpen}
+        onClose={() => setSetPickerOpen(false)}
+        maxWidth="xs"
+        fullWidth
+      >
+        <DialogTitle sx={{ fontWeight: 700 }}>Choose a ranking set</DialogTitle>
+        <Divider />
+        <DialogContent sx={{ p: 1 }}>
+          <List>
+            {(sets.length > 0
+              ? sets
+              : [{ id: 0, slug: "global", name: "Global", description: "", imageCount: 0, isGlobal: true }]
+            ).map((item) => (
+              <ListItemButton
+                key={item.slug}
+                onClick={() => {
+                  setSetPickerOpen(false);
+                  navigate(`/ranking/${item.slug}`);
+                }}
+                sx={{ borderRadius: 2 }}
+              >
+                <ListItemText
+                  primary={item.name}
+                  secondary={item.isGlobal ? "Default ranking" : item.description || `/${item.slug}`}
+                />
+              </ListItemButton>
+            ))}
+          </List>
+        </DialogContent>
+      </Dialog>
     </Box>
   );
 }

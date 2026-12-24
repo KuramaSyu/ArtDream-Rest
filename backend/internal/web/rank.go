@@ -20,6 +20,7 @@ import (
 // voteRequest accepts a deliberately forgiving set of key spellings so the
 // API stays friendly to experiments (leftImageId, left-img, left_img, ...).
 type voteRequest struct {
+	Set              string
 	Mode             string
 	ModeID           int64
 	LeftImageID      string
@@ -93,6 +94,9 @@ func (r *voteRequest) UnmarshalJSON(data []byte) error {
 	var raw map[string]json.RawMessage
 	if err := json.Unmarshal(data, &raw); err != nil {
 		return err
+	}
+	if v, ok := firstString(raw, "set", "setSlug", "set_slug", "setId", "set_id"); ok {
+		r.Set = v
 	}
 	if v, ok := firstString(raw, "mode", "modeName", "mode_name"); ok {
 		r.Mode = v
@@ -212,6 +216,26 @@ func (s *Server) castVote(c *gin.Context) {
 		notFound(c, "One of the images does not exist (or was deleted).")
 		return
 	}
+	set, err := resolveRankingSetValue(c.Request.Context(), c, req.Set)
+	if err != nil {
+		if err == store.ErrNotFound {
+			notFound(c, "Unknown ranking set.")
+			return
+		}
+		serverError(c, err)
+		return
+	}
+	if set.ID > 0 {
+		ok, err := s.Store.RankingSetContainsImages(ctx, set.ID, []string{req.LeftImageID, req.RightImageID})
+		if err != nil {
+			serverError(c, err)
+			return
+		}
+		if !ok {
+			badRequest(c, "Both images must belong to the selected ranking set.")
+			return
+		}
+	}
 	policy, err := visibilityPolicy(c)
 	if err != nil {
 		asStoreError(c, err)
@@ -250,6 +274,7 @@ func (s *Server) castVote(c *gin.Context) {
 		return
 	}
 	v := &store.Vote{
+		SetID:        set.ID,
 		ModeID:       mode.ID,
 		ModeName:     mode.Name,
 		LeftImageID:  req.LeftImageID,
@@ -737,6 +762,11 @@ func (s *Server) rankImages(c *gin.Context) {
 		badRequest(c, err.Error())
 		return
 	}
+	set, err := resolveRankingSetQuery(c)
+	if err != nil {
+		asStoreError(c, err)
+		return
+	}
 	rotationEnabled, rotationPercent, err := rankRotationSettings(c, cfg)
 	if err != nil {
 		badRequest(c, err.Error())
@@ -774,7 +804,7 @@ func (s *Server) rankImages(c *gin.Context) {
 		if poolLoaded {
 			return pool, nil
 		}
-		loaded, loadErr := s.rankCandidatePool(ctx, c, req, cfg, policy, modRows, window, exclude, plan.createdFrom())
+		loaded, loadErr := s.rankCandidatePool(ctx, c, req, cfg, policy, modRows, window, exclude, set.ID, plan.createdFrom())
 		if loadErr != nil {
 			return nil, loadErr
 		}
@@ -785,7 +815,9 @@ func (s *Server) rankImages(c *gin.Context) {
 		plan.Load = loadPool
 	}
 
+	setID := set.ID
 	baseFilter := store.VoteFilter{
+		SetID:      &setID,
 		Mode:       trimTo(c.Query("mode"), 64),
 		Author:     trimTo(c.Query("author"), 120),
 		TitleRegex: trimTo(c.Query("titleRegex"), 200),
@@ -918,10 +950,26 @@ func (s *Server) rankEntriesForWindow(ctx context.Context, rng rangeWindow, filt
 	if err != nil {
 		return nil, 0, err
 	}
+	var setMembers map[string]struct{}
+	if filter.SetID != nil && *filter.SetID > 0 {
+		ids, err := s.Store.GetRankingSetImageIDs(ctx, *filter.SetID)
+		if err != nil {
+			return nil, 0, err
+		}
+		setMembers = make(map[string]struct{}, len(ids))
+		for _, id := range ids {
+			setMembers[id] = struct{}{}
+		}
+	}
 	createdFrom := plan.createdFrom()
 	skip := func(img *store.Image) bool {
 		if policy.Hidden(img) {
 			return true
+		}
+		if setMembers != nil {
+			if _, member := setMembers[img.ID]; !member {
+				return true
+			}
 		}
 		_, excluded := exclude[img.ID]
 		if excluded {
@@ -976,7 +1024,7 @@ func (s *Server) rankEntriesForWindow(ctx context.Context, rng rangeWindow, filt
 // is used for exploration candidates and as rotation fallback when a period has
 // too few votes to produce a fresh page. createdFrom drops uploads before that
 // instant (todayOnly); the zero value keeps every upload.
-func (s *Server) rankCandidatePool(ctx context.Context, c *gin.Context, req store.ImageRequest, cfg store.AppConfig, policy *store.VisibilityPolicy, modRows []store.ImageModeration, window string, exclude map[string]struct{}, createdFrom time.Time) ([]store.Image, error) {
+func (s *Server) rankCandidatePool(ctx context.Context, c *gin.Context, req store.ImageRequest, cfg store.AppConfig, policy *store.VisibilityPolicy, modRows []store.ImageModeration, window string, exclude map[string]struct{}, setID int64, createdFrom time.Time) ([]store.Image, error) {
 	visibility := req.Visibility
 	if visibility == "" {
 		visibility = cfg.DefaultImageVisibility
@@ -994,9 +1042,25 @@ func (s *Server) rankCandidatePool(ctx context.Context, c *gin.Context, req stor
 	if err != nil {
 		return nil, err
 	}
+	var setMembers map[string]struct{}
+	if setID > 0 {
+		ids, err := s.Store.GetRankingSetImageIDs(ctx, setID)
+		if err != nil {
+			return nil, err
+		}
+		setMembers = make(map[string]struct{}, len(ids))
+		for _, id := range ids {
+			setMembers[id] = struct{}{}
+		}
+	}
 	pool := make([]store.Image, 0, len(images))
 	for i := range images {
 		img := &images[i]
+		if setMembers != nil {
+			if _, member := setMembers[img.ID]; !member {
+				continue
+			}
+		}
 		if _, skipped := exclude[img.ID]; skipped {
 			continue
 		}
@@ -1326,6 +1390,11 @@ func (s *Server) smartImages(c *gin.Context) {
 	if strategy.Name() == strategyBradleyTerry {
 		exploreEnabled = false
 	}
+	set, err := resolveRankingSetQuery(c)
+	if err != nil {
+		asStoreError(c, err)
+		return
+	}
 	todayOnly, err := resolveTodayOnly(c)
 	if err != nil {
 		badRequest(c, err.Error())
@@ -1346,7 +1415,7 @@ func (s *Server) smartImages(c *gin.Context) {
 		if poolLoaded {
 			return pool, nil
 		}
-		loaded, loadErr := s.rankCandidatePool(ctx, c, req, cfg, policy, modRows, store.ModerationAll, exclude, plan.createdFrom())
+		loaded, loadErr := s.rankCandidatePool(ctx, c, req, cfg, policy, modRows, store.ModerationAll, exclude, set.ID, plan.createdFrom())
 		if loadErr != nil {
 			return nil, loadErr
 		}
@@ -1356,7 +1425,9 @@ func (s *Server) smartImages(c *gin.Context) {
 	if plan != nil && exploreEnabled {
 		plan.Load = loadPool
 	}
+	setID := set.ID
 	baseFilter := store.VoteFilter{
+		SetID:      &setID,
 		Mode:       trimTo(c.Query("mode"), 64),
 		Author:     trimTo(c.Query("author"), 120),
 		TitleRegex: trimTo(c.Query("titleRegex"), 200),

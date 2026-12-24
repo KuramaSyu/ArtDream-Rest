@@ -236,6 +236,14 @@ func filterFromQuery(c *gin.Context) (store.VoteFilter, store.ImageFilter, range
 	if vf.Author == "" {
 		vf.Author = trimTo(c.Query("authorName"), 120)
 	}
+	if strings.TrimSpace(firstNonEmpty(c.Query("set"), c.Query("setSlug"), c.Query("setId"))) != "" {
+		set, err := resolveRankingSetQuery(c)
+		if err != nil {
+			return store.VoteFilter{}, store.ImageFilter{}, rng, err
+		}
+		setID := set.ID
+		vf.SetID = &setID
+	}
 	uploadedBy, err := parseUploaderIDs(c)
 	if err != nil {
 		return store.VoteFilter{}, store.ImageFilter{}, rng, err
@@ -436,6 +444,7 @@ type voteUserDTO struct {
 
 type voteDTO struct {
 	ID            int64           `json:"id"`
+	SetID         int64           `json:"setId,omitempty"`
 	ModeID        int64           `json:"modeId"`
 	ModeName      string          `json:"modeName"`
 	LeftImageID   string          `json:"leftImageId"`
@@ -463,6 +472,7 @@ type voteDTO struct {
 func voteToDTO(v *store.Vote, images map[string]*store.Image) voteDTO {
 	dto := voteDTO{
 		ID:            v.ID,
+		SetID:         v.SetID,
 		ModeID:        v.ModeID,
 		ModeName:      v.ModeName,
 		LeftImageID:   v.LeftImageID,

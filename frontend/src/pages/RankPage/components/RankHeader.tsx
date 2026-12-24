@@ -7,6 +7,8 @@ import {
 } from "@mui/icons-material";
 
 type Props = {
+  setName?: string;
+  setSlug?: string;
   anonymized: boolean;
   filtersActive: boolean;
   loading: boolean;
@@ -17,6 +19,8 @@ type Props = {
 };
 
 export function RankHeader({
+  setName,
+  setSlug,
   anonymized,
   filtersActive,
   loading,
@@ -50,6 +54,16 @@ export function RankHeader({
         >
           Which is better?
         </Typography>
+        {(setName || setSlug) && (
+          <Typography
+            variant="body2"
+            color="text.secondary"
+            sx={{ mt: 0.8, fontWeight: 600, letterSpacing: "0.02em" }}
+          >
+            Set: {setName || setSlug}
+            {setSlug && setName && !setName.toLowerCase().startsWith(setSlug) ? ` (#${setSlug})` : ""}
+          </Typography>
+        )}
       </Box>
       <Box sx={{ display: "flex", gap: 1, flexWrap: "wrap" }}>
         {anonymized && (

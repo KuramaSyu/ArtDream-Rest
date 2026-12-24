@@ -40,7 +40,7 @@ export function LoginPage() {
   const pending = usePendingCount();
 
   const nextParam = params.get("next");
-  const next = nextParam && nextParam.startsWith("/") ? nextParam : "/rank";
+  const next = nextParam && nextParam.startsWith("/") ? nextParam : "/ranking/global";
 
   const [mode, setMode] = useState<Mode>("login");
   const [username, setUsername] = useState("");

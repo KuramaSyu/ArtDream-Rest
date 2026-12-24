@@ -49,7 +49,9 @@ type VoteMode struct {
 
 // Vote is a single comparison between two images.
 type Vote struct {
-	ID            int64   `json:"id"`
+	ID int64 `json:"id"`
+	// SetID scopes a vote to a ranking set. 0 is the built-in Global set.
+	SetID         int64   `json:"setId,omitempty"`
 	ModeID        int64   `json:"modeId"`
 	ModeName      string  `json:"modeName"`
 	LeftImageID   string  `json:"leftImageId"`
@@ -64,9 +66,9 @@ type Vote struct {
 	Username      string  `json:"username"`
 	// AnonymousID is the device-local secret attached to votes cast without
 	// an account. Claiming it moves the votes under a real user.
-	AnonymousID string    `json:"-"`
-	Metadata    string    `json:"metadata"`
-	DurationMs  *int64    `json:"durationMs,omitempty"`
+	AnonymousID string `json:"-"`
+	Metadata    string `json:"metadata"`
+	DurationMs  *int64 `json:"durationMs,omitempty"`
 	// VoteSpeed is the dynamic 1..10 response-speed score derived from the
 	// voter's own timing history (5.5 = neutral). It scales the vote weight in
 	// the ranking strategies.
@@ -122,6 +124,9 @@ type AppConfig struct {
 // against the two images referenced by a vote; Username is the voting user.
 // Times are unix seconds and inclusive.
 type VoteFilter struct {
+	// SetID restricts votes to one ranking set. A pointer is used because 0
+	// is the valid Global set id while nil means "all sets".
+	SetID      *int64
 	From       *int64
 	To         *int64
 	Username   string
@@ -131,4 +136,19 @@ type VoteFilter struct {
 	TitleRegex string
 	Limit      int
 	Offset     int
+}
+
+// RankingSet is a curated collection of images with its own independent vote
+// stream and leaderboard. The built-in Global set has ID 0 and slug "global".
+type RankingSet struct {
+	ID          int64     `json:"id"`
+	Slug        string    `json:"slug"`
+	Name        string    `json:"name"`
+	Description string    `json:"description"`
+	ImageCount  int       `json:"imageCount"`
+	IsGlobal    bool      `json:"isGlobal,omitempty"`
+	CreatedAt   time.Time `json:"createdAt,omitempty"`
+	CreatedBy   *int64    `json:"createdBy,omitempty"`
+	// ImageIDs is only populated by the admin set detail/list endpoints.
+	ImageIDs []string `json:"imageIds,omitempty"`
 }

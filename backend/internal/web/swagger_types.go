@@ -116,6 +116,7 @@ type ModerationDeleteResponse struct {
 // number of alternative key spellings for convenience; see the description of
 // the vote endpoints.
 type VotePayload struct {
+	Set          string         `json:"set,omitempty" example:"global"`
 	Mode         string         `json:"mode,omitempty" example:"duel"`
 	ModeID       int64          `json:"modeId,omitempty" example:"1"`
 	LeftImageID  string         `json:"leftImageId" example:"4a1f2c9d8e7b6a5c4d3e2f10"`

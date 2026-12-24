@@ -79,8 +79,28 @@ type voteModeRow struct {
 
 func (voteModeRow) TableName() string { return "vote_modes" }
 
+type rankingSetRow struct {
+	ID          int64  `gorm:"column:id;primaryKey;autoIncrement"`
+	Slug        string `gorm:"column:slug;not null;type:text COLLATE NOCASE;uniqueIndex:ranking_sets_slug_key"`
+	Name        string `gorm:"column:name;not null"`
+	Description string `gorm:"column:description;not null;default:''"`
+	CreatedAt   int64  `gorm:"column:created_at;not null"`
+	CreatedBy   *int64 `gorm:"column:created_by"`
+}
+
+func (rankingSetRow) TableName() string { return "ranking_sets" }
+
+type setImageRow struct {
+	SetID   int64  `gorm:"column:set_id;primaryKey;index:set_images_image_idx"`
+	ImageID string `gorm:"column:image_id;primaryKey;type:text;index:set_images_image_idx"`
+	AddedAt int64  `gorm:"column:added_at;not null"`
+}
+
+func (setImageRow) TableName() string { return "set_images" }
+
 type voteRow struct {
 	ID            int64   `gorm:"column:id;primaryKey;autoIncrement"`
+	SetID         int64   `gorm:"column:set_id;not null;default:0;index:votes_set_idx"`
 	ModeID        int64   `gorm:"column:mode_id;not null;index:votes_mode_idx"`
 	ModeName      string  `gorm:"column:mode_name;not null"`
 	LeftImageID   string  `gorm:"column:left_image_id;not null;index:votes_left_idx"`
@@ -228,6 +248,7 @@ func (r *voteRow) toModel() *Vote {
 	}
 	return &Vote{
 		ID:            r.ID,
+		SetID:         r.SetID,
 		ModeID:        r.ModeID,
 		ModeName:      r.ModeName,
 		LeftImageID:   r.LeftImageID,
@@ -255,6 +276,7 @@ func voteToRow(v *Vote) *voteRow {
 	}
 	return &voteRow{
 		ID:            v.ID,
+		SetID:         v.SetID,
 		ModeID:        v.ModeID,
 		ModeName:      v.ModeName,
 		LeftImageID:   v.LeftImageID,

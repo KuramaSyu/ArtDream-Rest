@@ -352,7 +352,12 @@ func (s *Server) randomImages(c *gin.Context) {
 		asStoreError(c, err)
 		return
 	}
-	images, err := s.Store.RandomImages(c.Request.Context(), amount, trimTo(c.Query("author"), 120), exclude, policy)
+	set, err := resolveRankingSetQuery(c)
+	if err != nil {
+		asStoreError(c, err)
+		return
+	}
+	images, err := s.Store.RandomImagesForSet(c.Request.Context(), set.ID, amount, trimTo(c.Query("author"), 120), exclude, policy)
 	if err != nil {
 		serverError(c, err)
 		return
@@ -377,7 +382,12 @@ func (s *Server) imageMeta(c *gin.Context) {
 		asStoreError(c, err)
 		return
 	}
-	score, err := s.imageRankingScore(ctx, img)
+	set, err := resolveRankingSetQuery(c)
+	if err != nil {
+		asStoreError(c, err)
+		return
+	}
+	score, err := s.imageRankingScore(ctx, img, set.ID)
 	if err != nil {
 		serverError(c, err)
 		return
@@ -392,12 +402,12 @@ func (s *Server) imageMeta(c *gin.Context) {
 // always derived from the vote rows, so switching strategies never requires a
 // migration. Images without enough votes still receive their strategy default
 // (for Bradley-Terry that is -1, the bad/new baseline).
-func (s *Server) imageRankingScore(ctx context.Context, img *store.Image) (float64, error) {
+func (s *Server) imageRankingScore(ctx context.Context, img *store.Image, setID int64) (float64, error) {
 	strategy, err := resolveRankingStrategyName("")
 	if err != nil {
 		return 0, err
 	}
-	votes, _, err := s.Store.ListVotes(ctx, store.VoteFilter{Limit: -1})
+	votes, _, err := s.Store.ListVotes(ctx, store.VoteFilter{Limit: -1, SetID: &setID})
 	if err != nil {
 		return 0, err
 	}

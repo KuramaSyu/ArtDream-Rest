@@ -110,12 +110,22 @@ func (s *Server) adminRankImages(c *gin.Context) {
 		return
 	}
 
-	votes, _, err := s.Store.ListVotes(ctx, store.VoteFilter{
+	baseFilter := store.VoteFilter{
 		From:  rng.From,
 		To:    rng.To,
 		Mode:  trimTo(c.Query("mode"), 64),
 		Limit: -1,
-	})
+	}
+	if rawSet := firstNonEmpty(c.Query("set"), c.Query("setSlug"), c.Query("setId")); strings.TrimSpace(rawSet) != "" {
+		set, err := resolveRankingSetQuery(c)
+		if err != nil {
+			asStoreError(c, err)
+			return
+		}
+		setID := set.ID
+		baseFilter.SetID = &setID
+	}
+	votes, _, err := s.Store.ListVotes(ctx, baseFilter)
 	if err != nil {
 		asStoreError(c, err)
 		return

@@ -110,15 +110,25 @@ func (s *Store) ImagesByAuthor(ctx context.Context, author string, limit, offset
 // the ranking page so users do not immediately see the same pair again).
 // Images hidden by the allow/deny lists are filtered out.
 func (s *Store) RandomImages(ctx context.Context, amount int, author string, exclude []string, policy *VisibilityPolicy) ([]Image, error) {
+	return s.RandomImagesForSet(ctx, 0, amount, author, exclude, policy)
+}
+
+// RandomImagesForSet is RandomImages restricted to the images belonging to a
+// non-Global ranking set. setID <= 0 keeps the unrestricted Global behaviour.
+func (s *Store) RandomImagesForSet(ctx context.Context, setID int64, amount int, author string, exclude []string, policy *VisibilityPolicy) ([]Image, error) {
 	amount = clampAmount(amount, 50)
-	query := s.dbWithContext(ctx).Model(&imageRow{}).Where("deleted_at IS NULL")
+	query := s.dbWithContext(ctx).Model(&imageRow{}).Where("images.deleted_at IS NULL")
+	if setID > 0 {
+		query = query.Joins("JOIN set_images ON set_images.image_id = images.id").
+			Where("set_images.set_id = ?", setID)
+	}
 	if strings.TrimSpace(author) != "" {
-		query = query.Where("author = ? COLLATE NOCASE", author)
+		query = query.Where("images.author = ? COLLATE NOCASE", author)
 	}
 	query = policy.apply(query)
 	exclude = compactUnique(exclude)
 	if len(exclude) > 0 {
-		query = query.Where("id NOT IN ?", exclude)
+		query = query.Where("images.id NOT IN ?", exclude)
 	}
 	query = query.Order("RANDOM()")
 	fetch := amount

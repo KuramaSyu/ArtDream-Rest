@@ -16,6 +16,7 @@ import {
 import {
   AdminPanelSettings,
   AutoAwesome,
+  Category,
   Collections,
   Leaderboard,
   Login,
@@ -41,10 +42,11 @@ interface NavItem {
 }
 
 const links: NavItem[] = [
-  { to: "/rank", label: "Rank", icon: Leaderboard },
+  { to: "/ranking/global", label: "Rank", icon: Leaderboard },
   { to: "/submit", label: "Submit", icon: UploadFile },
   { to: "/library", label: "Library", icon: Collections, auth: true },
   { to: "/admin", label: "Admin", icon: AdminPanelSettings, auth: true, admin: true },
+  { to: "/sets", label: "Sets", icon: Category, auth: true, admin: true },
 ];
 
 export function Navigation({ floating = false }: NavigationProps) {
@@ -62,7 +64,8 @@ export function Navigation({ floating = false }: NavigationProps) {
     return true;
   });
 
-  const active = (to: string) => location.pathname === to;
+  const active = (to: string) =>
+    location.pathname === to || (to === "/ranking/global" && location.pathname.startsWith("/ranking/"));
 
   const handleLogout = async () => {
     setAnchor(null);

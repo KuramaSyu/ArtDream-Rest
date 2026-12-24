@@ -9,6 +9,8 @@ import { RankPage } from "./pages/RankPage";
 import { SubmitPage } from "./pages/SubmitPage";
 import { LibraryPage } from "./pages/LibraryPage";
 import { AdminPage } from "./pages/AdminPage";
+import { SetsPage } from "./pages/SetsPage";
+import { SetDetailPage } from "./pages/SetDetailPage";
 
 function FullScreenLoading() {
   return (
@@ -82,7 +84,9 @@ function AnimatedRoutes() {
           <Route path="/launch" element={<Navigate to="/" replace />} />
           <Route path="/login" element={<LoginPage />} />
           <Route path="/submit" element={<SubmitPage />} />
-          <Route path="/rank" element={<RankPage />} />
+          <Route path="/ranking/:slug" element={<RankPage />} />
+          <Route path="/ranking" element={<Navigate to="/ranking/global" replace />} />
+          <Route path="/rank" element={<Navigate to="/ranking/global" replace />} />
           <Route
             path="/library"
             element={
@@ -96,6 +100,22 @@ function AnimatedRoutes() {
             element={
               <RequireAdmin>
                 <AdminPage />
+              </RequireAdmin>
+            }
+          />
+          <Route
+            path="/sets"
+            element={
+              <RequireAdmin>
+                <SetsPage />
+              </RequireAdmin>
+            }
+          />
+          <Route
+            path="/set/:slug"
+            element={
+              <RequireAdmin>
+                <SetDetailPage />
               </RequireAdmin>
             }
           />

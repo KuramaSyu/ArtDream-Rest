@@ -10,8 +10,10 @@ import type {
   ModerationWindow,
   RankFilters,
   RankQuery,
+  RankingSet,
   RankResponse,
   SessionResponse,
+  SetOverviewResponse,
   TimeRange,
   User,
   Vote,
@@ -175,6 +177,7 @@ export const api = {
   rank: (query: RankQuery = {}) =>
     request<RankResponse>("/images/rank", {
       query: {
+        set: query.set,
         time: query.time,
         amount: query.amount,
         offset: query.offset,
@@ -202,6 +205,7 @@ export const api = {
   smartImages: (query: RankQuery = {}) =>
     request<RankResponse>("/images/smart", {
       query: {
+        set: query.set,
         time: query.time,
         amount: query.amount,
         offset: query.offset,
@@ -224,6 +228,10 @@ export const api = {
     }),
 
   modes: () => request<VoteMode[]>("/rank/modes"),
+
+  sets: () => request<RankingSet[]>("/sets"),
+
+  set: (slug: string) => request<RankingSet>(`/sets/${encodeURIComponent(slug)}`),
 
   vote: (body: VotePayload) =>
     request<Vote>("/rank/vote", { method: "POST", body, skipAuthHandler: true }),
@@ -342,6 +350,30 @@ export const api = {
 
     deleteUser: (id: number) =>
       request<{ deleted: number }>(`/users/${id}`, { method: "DELETE" }),
+
+    listSets: () => request<RankingSet[]>("/admin/sets"),
+
+    getSet: (id: number) => request<RankingSet>(`/admin/sets/${id}`),
+
+    setOverview: (slug: string) =>
+      request<SetOverviewResponse>(`/admin/sets/${encodeURIComponent(slug)}/overview`),
+
+    createSet: (body: { name: string; slug?: string; description?: string; imageIds?: string[] }) =>
+      request<RankingSet>("/admin/sets", { method: "POST", body }),
+
+    updateSet: (
+      id: number,
+      body: { name?: string; slug?: string; description?: string },
+    ) => request<RankingSet>(`/admin/sets/${id}`, { method: "PATCH", body }),
+
+    deleteSet: (id: number) =>
+      request<{ deleted: number }>(`/admin/sets/${id}`, { method: "DELETE" }),
+
+    setSetImages: (id: number, imageIds: string[]) =>
+      request<RankingSet>(`/admin/sets/${id}/images`, {
+        method: "PUT",
+        body: { imageIds },
+      }),
 
     createMode: (body: Omit<VoteMode, "id" | "createdAt">) =>
       request<VoteMode>("/admin/rank/modes", { method: "POST", body }),

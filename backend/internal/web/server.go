@@ -37,6 +37,8 @@ func (s *Server) Router() *gin.Engine {
 	api.GET("/images/smart", s.optionalAuth(), s.smartImages)
 	api.GET("/rank/modes", s.listVoteModes)
 	api.POST("/rank/vote", s.optionalAuth(), s.castVote)
+	api.GET("/sets", s.listSets)
+	api.GET("/sets/:slug", s.getSet)
 	api.GET("/images/:id", s.serveImage)
 	api.GET("/images/:id/meta", s.imageMeta)
 
@@ -77,6 +79,14 @@ func (s *Server) Router() *gin.Engine {
 		admin.POST("/admin/rank/modes", s.createVoteMode)
 		admin.PATCH("/admin/rank/modes/:id", s.updateVoteMode)
 		admin.DELETE("/admin/rank/modes/:id", s.deleteVoteMode)
+
+		admin.GET("/admin/sets", s.listSetsAdmin)
+		admin.POST("/admin/sets", s.createSet)
+		admin.GET("/admin/sets/:id", s.getSetAdmin)
+		admin.GET("/admin/sets/:id/overview", s.setOverview)
+		admin.PATCH("/admin/sets/:id", s.updateSet)
+		admin.DELETE("/admin/sets/:id", s.deleteSet)
+		admin.PUT("/admin/sets/:id/images", s.replaceSetImages)
 	}
 
 	r.NoRoute(func(c *gin.Context) {

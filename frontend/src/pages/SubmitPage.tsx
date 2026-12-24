@@ -629,7 +629,7 @@ export function SubmitPage() {
                       <Button
                         size="small"
                         variant="contained"
-                        onClick={() => navigate("/rank")}
+                        onClick={() => navigate("/ranking/global")}
                         endIcon={<AutoAwesomeRounded />}
                         sx={{ borderRadius: 99, textTransform: "none" }}
                       >

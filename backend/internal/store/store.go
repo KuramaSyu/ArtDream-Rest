@@ -67,6 +67,8 @@ func (s *Store) migrate(ctx context.Context) error {
 		&appConfigRow{},
 		&moderationRow{},
 		&voteModeRow{},
+		&rankingSetRow{},
+		&setImageRow{},
 		&voteRow{},
 	} {
 		if !migrator.HasTable(model) {
@@ -82,7 +84,7 @@ func (s *Store) migrate(ctx context.Context) error {
 		fields []string
 	}{
 		{&imageRow{}, []string{"ClaimToken", "FromPublicService", "ServiceName"}},
-		{&voteRow{}, []string{"AnonymousID", "VoteSpeed"}},
+		{&voteRow{}, []string{"AnonymousID", "VoteSpeed", "SetID"}},
 	}
 	for _, migration := range additive {
 		for _, field := range migration.fields {
@@ -97,6 +99,16 @@ func (s *Store) migrate(ctx context.Context) error {
 	if !migrator.HasIndex(&voteRow{}, "votes_anonymous_idx") {
 		if err := migrator.CreateIndex(&voteRow{}, "votes_anonymous_idx"); err != nil {
 			return fmt.Errorf("create votes_anonymous_idx: %w", err)
+		}
+	}
+	if !migrator.HasIndex(&voteRow{}, "votes_set_idx") {
+		if err := migrator.CreateIndex(&voteRow{}, "votes_set_idx"); err != nil {
+			return fmt.Errorf("create votes_set_idx: %w", err)
+		}
+	}
+	if !migrator.HasIndex(&setImageRow{}, "set_images_image_idx") {
+		if err := migrator.CreateIndex(&setImageRow{}, "set_images_image_idx"); err != nil {
+			return fmt.Errorf("create set_images_image_idx: %w", err)
 		}
 	}
 
