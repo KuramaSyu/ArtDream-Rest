@@ -31,6 +31,13 @@ func TestRankEntriesForWindowUsesAndInvalidatesCache(t *testing.T) {
 	if err := st.CreateVote(ctx, vote); err != nil {
 		t.Fatalf("create vote: %v", err)
 	}
+	second := &store.Vote{
+		LeftImageID: "a", RightImageID: "b", WinnerImageID: &winner,
+		Weight: 1, MinValue: 1, MaxValue: 5, ModeName: "ahp5",
+	}
+	if err := st.CreateVote(ctx, second); err != nil {
+		t.Fatalf("create second vote: %v", err)
+	}
 
 	srv := &Server{Store: st, rankCache: newRankingCache()}
 	rng := rangeWindow{Label: "all"}

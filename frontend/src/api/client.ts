@@ -170,6 +170,8 @@ export const api = {
       query: { author, amount, offset, ...filters },
     }),
 
+  imageMeta: (id: string) => request<ImageItem>(`/images/${id}/meta`),
+
   rank: (query: RankQuery = {}) =>
     request<RankResponse>("/images/rank", {
       query: {

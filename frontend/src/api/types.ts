@@ -44,6 +44,8 @@ export interface ImageItem {
   visibility: Exclude<ImageVisibility, "all">;
   createdAt: string;
   deletedAt?: string;
+  /** Present on /images/{id}/meta; bounded ranking score (Bradley-Terry: [-1, 1]). */
+  score?: number;
 }
 
 export interface VoteMode {
@@ -85,7 +87,7 @@ export interface Vote {
   createdAt: string;
 }
 
-export type RankStrategy = "ahp" | "legacy";
+export type RankStrategy = "bradley-terry" | "bt" | "ahp" | "legacy";
 
 export interface RankEntry {
   rank: number;
@@ -100,10 +102,7 @@ export interface RankEntry {
   ties: number;
   votes: number;
   score: number;
-  /**
-   * Aggregation strategy used for this ranking. AHP scores are normalized
-   * priority weights (all ranked images sum to 1); legacy scores are additive.
-   */
+  /** Win rate in 0..1; see `score` for the strategy-specific ranking score. */
   winRate: number;
   /** Win rate expressed as a 0–100 percentage, rounded to one decimal. */
   winPercentage?: number;
@@ -227,7 +226,7 @@ export interface RankQuery extends ImageRequestFilters {
   author?: string;
   titleRegex?: string;
   mode?: string;
-  /** Ranking aggregation strategy. Defaults to AHP. */
+  /** Ranking aggregation strategy. Defaults to Bradley-Terry. */
   strategy?: RankStrategy;
   /** Per-request override of the admin rank-rotation switch. */
   rotation?: boolean;

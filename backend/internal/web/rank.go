@@ -509,7 +509,7 @@ type rankRotationInfo struct {
 type rankResponse struct {
 	Time string `json:"time"`
 	// Strategy is the aggregation strategy that produced the scores.
-	// AHP (default) returns normalized priority weights summing to 1.
+	// Bradley-Terry (default) returns bounded scores in [-1, 1].
 	Strategy string `json:"strategy"`
 	// Source is set by the smart endpoint: day, week, month, year or random.
 	Source     string  `json:"source,omitempty"`
@@ -620,17 +620,12 @@ func sortRankStats(stats []*rankStats) {
 		if a.score != b.score {
 			return a.score > b.score
 		}
-		if a.wins != b.wins {
-			return a.wins > b.wins
+		// Vote volume is deliberately not a positive tie-breaker: more votes
+		// only make the score more accurate, they must not rank an image higher.
+		if a.image.Title != b.image.Title {
+			return a.image.Title < b.image.Title
 		}
-		ra, rb := winRateOf(a), winRateOf(b)
-		if ra != rb {
-			return ra > rb
-		}
-		if a.votes != b.votes {
-			return a.votes > b.votes
-		}
-		return a.image.Title < b.image.Title
+		return a.image.ID < b.image.ID
 	})
 }
 
@@ -654,16 +649,12 @@ func sortRankEntries(entries []rankEntry) {
 		if ka != kb {
 			return ka > kb
 		}
-		if a.Wins != b.Wins {
-			return a.Wins > b.Wins
+		// Vote count / win count are not positive tie-breakers: extra votes only
+		// improve accuracy, they should never move an image up on their own.
+		if a.Title != b.Title {
+			return a.Title < b.Title
 		}
-		if a.WinRate != b.WinRate {
-			return a.WinRate > b.WinRate
-		}
-		if a.Votes != b.Votes {
-			return a.Votes > b.Votes
-		}
-		return a.Title < b.Title
+		return a.ID < b.ID
 	})
 }
 
@@ -678,7 +669,7 @@ func sortRankEntries(entries []rankEntry) {
 // @Param to query string false "Custom range end (RFC3339 or unix seconds)"
 // @Param amount query int false "Page size (default 10, max 100)"
 // @Param offset query int false "Pagination offset"
-// @Param strategy query string false "Ranking strategy (default ahp)" Enums(ahp, legacy)
+// @Param strategy query string false "Ranking strategy (default bradley-terry)" Enums(bradley-terry, bt, ahp, legacy)
 // @Param rankingStrategy query string false "Alias for strategy"
 // @Param mode query string false "Vote mode name filter"
 // @Param author query string false "Author filter"
@@ -755,6 +746,12 @@ func (s *Server) rankImages(c *gin.Context) {
 	if err != nil {
 		badRequest(c, err.Error())
 		return
+	}
+	// Exploration intentionally surfaces new/unvoted images, which contradicts
+	// the Bradley-Terry rule that unvoted uploads start bad and stay out of
+	// public rankings until they have enough votes.
+	if strategy.Name() == strategyBradleyTerry {
+		exploreEnabled = false
 	}
 	todayOnly, err := resolveTodayOnly(c)
 	if err != nil {
@@ -881,6 +878,9 @@ func (s *Server) rankImages(c *gin.Context) {
 		resp.Rotation = info
 	}
 
+	// Rotation can add synthetic unvoted fallback entries; enforce the public
+	// minimum-vote rule one final time after all page assembly.
+	currentPage = filterMinVoteEntries(currentPage)
 	for i := range currentPage {
 		currentPage[i].Rank = offset + i + 1
 	}
@@ -899,6 +899,11 @@ func (s *Server) rankImages(c *gin.Context) {
 // endpoint parameter (author, title regex, mode, visibility, uploader, regex
 // lists, excluded ids) applies consistently to both sides of the comparison.
 func (s *Server) rankEntriesForWindow(ctx context.Context, rng rangeWindow, filter store.VoteFilter, policy *store.VisibilityPolicy, modRows []store.ImageModeration, window string, exclude map[string]struct{}, strategy rankingStrategy, plan *explorePlan) ([]rankEntry, int, error) {
+	if strategy.Name() == strategyBradleyTerry && plan != nil && plan.Enabled {
+		disabled := *plan
+		disabled.Enabled = false
+		plan = &disabled
+	}
 	filter.From = rng.From
 	filter.To = rng.To
 	cacheKey := rankingCacheKey(strategy, rng, filter, policy, modRows, window, exclude, plan)
@@ -940,6 +945,12 @@ func (s *Server) rankEntriesForWindow(ctx context.Context, rng rangeWindow, filt
 
 	entries := make([]rankEntry, 0, len(stats))
 	for _, st := range stats {
+		// Public ranking endpoints hide images with fewer than two counted
+		// votes. This is a pure post-algorithm filter: the strategy still
+		// computes every image so other endpoints/strategies can inspect them.
+		if st.votes < minRankVotes {
+			continue
+		}
 		mod, hasMod := store.ModerationFor(modRows, st.image.ID, window)
 		if hasMod && mod.Hidden {
 			continue
@@ -954,6 +965,9 @@ func (s *Server) rankEntriesForWindow(ctx context.Context, rng rangeWindow, filt
 	// Spread unrated exploration entries so about every second or third slot
 	// holds one instead of all of them clustering at the top.
 	entries = interleaveExploreEntries(entries)
+	// Exploration may inject unvoted entries; remove them again so the public
+	// endpoints never return images below the minimum vote threshold.
+	entries = filterMinVoteEntries(entries)
 	s.rankCache.Set(cacheKey, entries, totalVotes)
 	return entries, totalVotes, nil
 }
@@ -998,6 +1012,18 @@ func (s *Server) rankCandidatePool(ctx context.Context, c *gin.Context, req stor
 		pool = append(pool, *img)
 	}
 	return pool, nil
+}
+
+// filterMinVoteEntries drops entries with fewer than minRankVotes counted
+// votes. It is the single public-endpoint guard against new/unvoted images.
+func filterMinVoteEntries(entries []rankEntry) []rankEntry {
+	out := make([]rankEntry, 0, len(entries))
+	for i := range entries {
+		if entries[i].Votes >= minRankVotes {
+			out = append(out, entries[i])
+		}
+	}
+	return out
 }
 
 // applyRankRotation fills/replaces a page until at least percent of the
@@ -1220,14 +1246,14 @@ func formatRangeTime(v *int64) *string {
 
 // smartImages godoc
 // @Summary Smart image feed with ranking fallback
-// @Description Returns the strongest available ranking for the same filters: day, then week, month, year, and finally random images when no ranking exists at the requested offset. The ladder starts at `time` when supplied. The default AHP strategy returns normalized priority weights (score, sum 1).
+// @Description Returns the strongest available ranking for the same filters: day, then week, month, year, and finally random images when no ranking exists at the requested offset. The ladder starts at `time` when supplied. The default Bradley-Terry strategy returns bounded scores in [-1, 1] and hides images with fewer than 2 votes.
 // @Tags rank
 // @Produce json
 // @Param amount query int false "Page size (default 10, max 100)"
 // @Param offset query int false "Pagination offset"
 // @Param time query string false "First rung of the ladder (default day)" Enums(day, week, month, year, all)
 // @Param period query string false "Alias for time" Enums(day, week, month, year, all)
-// @Param strategy query string false "Ranking strategy (default ahp)" Enums(ahp, legacy)
+// @Param strategy query string false "Ranking strategy (default bradley-terry)" Enums(bradley-terry, bt, ahp, legacy)
 // @Param rankingStrategy query string false "Alias for strategy"
 // @Param mode query string false "Vote mode name filter"
 // @Param author query string false "Author filter"
@@ -1293,6 +1319,12 @@ func (s *Server) smartImages(c *gin.Context) {
 	if err != nil {
 		badRequest(c, err.Error())
 		return
+	}
+	// Exploration intentionally surfaces new/unvoted images, which contradicts
+	// the Bradley-Terry rule that unvoted uploads start bad and stay out of
+	// public rankings until they have enough votes.
+	if strategy.Name() == strategyBradleyTerry {
+		exploreEnabled = false
 	}
 	todayOnly, err := resolveTodayOnly(c)
 	if err != nil {
@@ -1366,14 +1398,46 @@ func (s *Server) smartImages(c *gin.Context) {
 		return
 	}
 
-	// No ranking exists even for the whole year: return a stable daily random
-	// page that still honors the same filters, exclusions and pagination.
+	// No ranking exists in the requested ladder. The random fallback still has
+	// to respect the public minimum-vote rule, so only images that appear in
+	// the all-time ranking (>= minRankVotes) are eligible for the random page.
+	allEntries, _, err := s.rankEntriesForWindow(
+		ctx,
+		rangeWindow{Label: "all"},
+		baseFilter,
+		policy,
+		modRows,
+		store.ModerationWindowForLabel("all"),
+		exclude,
+		strategy,
+		plan,
+	)
+	if err != nil {
+		asStoreError(c, err)
+		return
+	}
+	eligible := make(map[string]rankEntry, len(allEntries))
+	for i := range allEntries {
+		eligible[allEntries[i].ID] = allEntries[i]
+	}
 	if _, err := loadPool(); err != nil {
 		serverError(c, err)
 		return
 	}
-	page := smartRandomPage(pool, now, offset, amount)
+	filteredPool := make([]store.Image, 0, len(pool))
+	for i := range pool {
+		if _, ok := eligible[pool[i].ID]; ok {
+			filteredPool = append(filteredPool, pool[i])
+		}
+	}
+	page := smartRandomPage(filteredPool, now, offset, amount)
 	for i := range page {
+		// Keep the real votes/score from the all-time ranking instead of the
+		// synthetic zero stats created by smartRandomPage.
+		if real, ok := eligible[page[i].ID]; ok {
+			real.Random = true
+			page[i] = real
+		}
 		page[i].Rank = offset + i + 1
 	}
 	c.JSON(http.StatusOK, rankResponse{
@@ -1382,7 +1446,7 @@ func (s *Server) smartImages(c *gin.Context) {
 		Source:   "random",
 		Amount:   amount,
 		Offset:   offset,
-		Total:    len(pool),
+		Total:    len(filteredPool),
 		Explore:  exploreEnabled,
 		Winners:  page,
 	})

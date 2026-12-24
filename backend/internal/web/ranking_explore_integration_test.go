@@ -30,12 +30,14 @@ func TestRankEntriesForWindowExploresNewUnratedImages(t *testing.T) {
 		}
 	}
 	winner := "left"
-	vote := &store.Vote{
-		LeftImageID: "left", RightImageID: "right", WinnerImageID: &winner,
-		Weight: 1, MinValue: 1, MaxValue: 5, ModeName: "ahp5",
-	}
-	if err := st.CreateVote(ctx, vote); err != nil {
-		t.Fatalf("create vote: %v", err)
+	for i := 0; i < 2; i++ {
+		vote := &store.Vote{
+			LeftImageID: "left", RightImageID: "right", WinnerImageID: &winner,
+			Weight: 1, MinValue: 1, MaxValue: 5, ModeName: "ahp5",
+		}
+		if err := st.CreateVote(ctx, vote); err != nil {
+			t.Fatalf("create vote: %v", err)
+		}
 	}
 
 	srv := &Server{Store: st, rankCache: newRankingCache()}
@@ -64,29 +66,18 @@ func TestRankEntriesForWindowExploresNewUnratedImages(t *testing.T) {
 	if loads != 1 {
 		t.Fatalf("candidate loader called %d times, want 1", loads)
 	}
-	// Both unrated uploads are mixed in; limit = 2/3 of the two ranked entries.
-	if len(entries) != 4 {
-		t.Fatalf("entries = %d, want 4 (two ranked + two explored)", len(entries))
+	// Only the two images with >= 2 votes remain. Exploration must not leak
+	// unvoted uploads back onto a public ranking endpoint.
+	if len(entries) != 2 {
+		t.Fatalf("entries = %d, want 2 (only images with >= 2 votes)", len(entries))
 	}
-	var explored *rankEntry
-	for i := range entries {
-		if entries[i].Explore {
-			if explored == nil || entries[i].ID == "fresh" {
-				explored = &entries[i]
-			}
+	for _, entry := range entries {
+		if entry.Votes < minRankVotes {
+			t.Fatalf("entry %s has %d votes, want at least %d", entry.ID, entry.Votes, minRankVotes)
 		}
-	}
-	if explored == nil || explored.ID != "fresh" {
-		t.Fatalf("expected the fresh unvoted image to be explored, got %+v", explored)
-	}
-	if explored.Votes != 0 || explored.Score != 0 {
-		t.Fatalf("explored entry must keep zero vote stats, got votes=%d score=%v", explored.Votes, explored.Score)
-	}
-	if explored.Boost <= 1 {
-		t.Fatalf("explored entry needs a boost > 1, got %v", explored.Boost)
-	}
-	if explored.orderKey <= 0 {
-		t.Fatalf("explored entry needs an ordering key, got %v", explored.orderKey)
+		if entry.Explore {
+			t.Fatalf("explored unvoted entry %s must be filtered out", entry.ID)
+		}
 	}
 
 	// Archived in the cache: a second call must not hit the library again.
@@ -120,12 +111,14 @@ func TestRankEntriesForWindowTodayOnlyDropsOlderUploads(t *testing.T) {
 	}
 	for _, pair := range [][2]string{{"old-a", "old-b"}, {"today-a", "today-b"}} {
 		winner := pair[0]
-		vote := &store.Vote{
-			LeftImageID: pair[0], RightImageID: pair[1], WinnerImageID: &winner,
-			Weight: 1, MinValue: 1, MaxValue: 5, ModeName: "ahp5",
-		}
-		if err := st.CreateVote(ctx, vote); err != nil {
-			t.Fatalf("create vote: %v", err)
+		for i := 0; i < 2; i++ {
+			vote := &store.Vote{
+				LeftImageID: pair[0], RightImageID: pair[1], WinnerImageID: &winner,
+				Weight: 1, MinValue: 1, MaxValue: 5, ModeName: "ahp5",
+			}
+			if err := st.CreateVote(ctx, vote); err != nil {
+				t.Fatalf("create vote: %v", err)
+			}
 		}
 	}
 

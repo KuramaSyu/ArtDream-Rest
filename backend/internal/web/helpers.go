@@ -384,6 +384,10 @@ type imageDTO struct {
 	Visibility        string     `json:"visibility"`
 	CreatedAt         time.Time  `json:"createdAt"`
 	DeletedAt         *time.Time `json:"deletedAt,omitempty"`
+	// Score is filled by endpoints that calculate a ranking score for a single
+	// image (currently GET /images/{id}/meta). It is omitted elsewhere so list
+	// responses do not need to run the ranking strategy per image.
+	Score *float64 `json:"score,omitempty"`
 }
 
 func imageToDTO(img *store.Image) imageDTO {

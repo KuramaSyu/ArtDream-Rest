@@ -2,7 +2,7 @@
 
 A playful REST service and website for photography / digital art. People
 submit artwork, vote in image duels (classic winner/loser or a fine-grained
-AHP scale), and the site paints itself with colours pulled from the artwork on
+soft pairwise scale), and the site paints itself with colours pulled from the artwork on
 screen.
 
 - **Backend:** Go + Gin + SQLite (pure-Go driver), versioned API at `/api/v1`.
@@ -151,19 +151,23 @@ Outcome derivation:
   midpoint are recorded as a draw. Otherwise the winner gets
   `weight = |value - mid| / ((max - min) / 2)` (0…1), so a hesitant vote counts
   less than a decisive one.
-- Rank aggregation is pluggable via a strategy interface. `ahp` (the default)
-  builds a pairwise comparison matrix from the vote stream and derives the AHP
-  priority vector with the geometric-mean method. Each winner/loser judgment
-  maps its normalized weight (0…1) onto the Saaty 1–9 scale (`1 + 8*weight`),
-  repeated judgments about the same pair are aggregated geometrically, and
-  pairs without a direct vote count as neutral (1). The resulting `score` is a
-  normalized priority weight: all ranked images sum to 1. `legacy` keeps the
+- Rank aggregation is pluggable via a strategy interface. Every vote row stays
+  separate in SQLite; scores are always calculated on request and never written
+  back, so alternative strategies can reuse the same raw data.
+- `bradley-terry` (the default, alias `bt`) treats every vote as a soft
+  pairwise comparison. The raw value is normalized into a left-win probability
+  (`1..5` → `1, 0.75, 0.5, 0.25, 0`), so a draw is 0.5 and a slight preference
+  is softer than a clear win. Latent strengths are fitted with an L2 prior and
+  mapped to a bounded `score` in `[-1, 1]`; beating a strong image helps more
+  than beating a weak one. Unvoted images start at `-1` (bad, not neutral).
+  Public ranking endpoints hide images with fewer than 2 counted votes.
+- `ahp` builds a pairwise comparison matrix from the vote stream and derives
+  the AHP priority vector with the geometric-mean method; `legacy` keeps the
   original additive aggregation (winner weight + 0.5 per draw).
-- Select the strategy with `?strategy=ahp|legacy` (alias `rankingStrategy`).
-  The public ranking, `/images/smart` and the admin ranking all use AHP unless
-  `legacy` is requested. Responses include `strategy` and per-entry `score`.
-- In legacy mode, aggregation sums the winner's weight; draws add 0.5 to both
-  sides. Entries are ordered by score, wins, win rate, then votes.
+- Select the strategy with `?strategy=bradley-terry|bt|ahp|legacy` (alias
+  `rankingStrategy`). Responses include `strategy` and per-entry `score`.
+- Entries are ordered by score; vote count is deliberately not a positive
+  tie-breaker (more votes only make the score more accurate).
 
 Ranking results are cached in-process for 30 seconds per strategy, window,
 filter set, visibility policy and moderation state. Vote and image mutations
@@ -313,7 +317,7 @@ All routes are under `/api/v1`. Responses are JSON except image bytes.
 | GET | `/frontend-config` | Server-backed display config, e.g. `{rankingAnonymized, defaultImageVisibility}` |
 | GET | `/images/random?amount=2&author=&exclude=id,id` | Bare array of images. Also accepts the request filters below |
 | GET | `/images/author?author=Ada&amount=&offset=` | `{items, total, author}`; `author` may be empty when `uploadedBy`/`mine` is used |
-| GET | `/images/rank?time=day&amount=10&offset=0` | Ranked winners; also `seconds`, `from`, `to`, `author`, `titleRegex`, `mode`, `strategy=ahp|legacy`, `exclude`, `rotation`, `rotationPercent`, `explore` (default true), `todayOnly` |
+| GET | `/images/rank?time=day&amount=10&offset=0` | Ranked winners; also `seconds`, `from`, `to`, `author`, `titleRegex`, `mode`, `strategy=bradley-terry|bt|ahp|legacy`, `exclude`, `rotation`, `rotationPercent`, `explore` (default true), `todayOnly` |
 | GET | `/images/smart?amount=10&offset=0&time=day` | Smart ladder: day → week → month → year ranking, then stable random fallback. `time` starts the ladder and accepts `day`, `week`, `month`, `year` or `all`; also supports the same filters, `strategy`, `explore` and `todayOnly` as `/images/rank` |
 | GET | `/images/:id?format=webp|png|jpg&w=&h=&quality=&download=true&original=true` | Image bytes; default WebP capped to 1920px long edge / 1080p. `original=true` opts into the pristine upload |
 | GET | `/images/:id/meta` | Image metadata |

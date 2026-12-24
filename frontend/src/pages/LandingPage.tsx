@@ -28,7 +28,7 @@ import {
 import { AnimatePresence, motion } from "framer-motion";
 import { useNavigate } from "react-router-dom";
 import { api, ApiError, imageVariant } from "../api/client";
-import type { ImageItem, RankSource, TimeRange } from "../api/types";
+import type { RankEntry, RankSource, TimeRange } from "../api/types";
 import { useAuth } from "../auth/AuthContext";
 import { Logo } from "../components/Logo";
 import { Navigation } from "../components/Navigation";
@@ -97,7 +97,7 @@ export function LandingPage() {
   // Off by default: the leaderboard covers the selected period, not just
   // uploads pushed today.
   const [todayOnly, setTodayOnly] = useState(false);
-  const [slides, setSlides] = useState<ImageItem[]>([]);
+  const [slides, setSlides] = useState<RankEntry[]>([]);
   // The smart endpoint widens day → week → month → year, so remember which
   // rung produced the current slideshow for the caption.
   const [slideSource, setSlideSource] = useState<RankSource | undefined>();
@@ -131,7 +131,7 @@ export function LandingPage() {
           todayOnly: todayOnly || undefined,
         });
         if (!cancelled) {
-          setSlides(ranking.winners.map((winner) => winner.image));
+          setSlides(ranking.winners);
           setSlideSource(ranking.source);
           setIndex(0);
         }
@@ -414,17 +414,26 @@ export function LandingPage() {
             backdropFilter: "blur(14px)",
           }}
         >
-          <Box
-            sx={{
-              flexShrink: 0,
-              fontSize: "0.68rem",
-              letterSpacing: "0.08em",
-              textTransform: "uppercase",
-              color: alpha(text, 0.52),
-            }}
+          <Tooltip
+            arrow
+            enterDelay={300}
+            title={`Score ${current.score.toFixed(2)}${
+              current.votes > 0 ? ` · ${current.votes} votes` : ""
+            }`}
           >
-            {index + 1}/{slides.length}
-          </Box>
+            <Box
+              sx={{
+                flexShrink: 0,
+                fontSize: "0.68rem",
+                letterSpacing: "0.08em",
+                textTransform: "uppercase",
+                color: alpha(text, 0.52),
+                cursor: "help",
+              }}
+            >
+              {index + 1}/{slides.length}
+            </Box>
+          </Tooltip>
           <Box
             sx={{
               width: "1px",

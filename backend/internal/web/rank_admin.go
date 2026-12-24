@@ -61,7 +61,7 @@ type adminRankResponse struct {
 // ranking, hidden images are included (flagged) unless includeHidden=false.
 // adminRankImages godoc
 // @Summary Get the admin ranking
-// @Description Returns exact per-image numbers for any period, including hidden and deranked images flagged in the response. The default AHP strategy returns normalized priority weights (score, sum 1).
+// @Description Returns exact per-image numbers for any period, including hidden and deranked images flagged in the response. The default Bradley-Terry strategy returns bounded scores in [-1, 1].
 // @Tags admin
 // @Security BearerAuth
 // @Produce json
@@ -71,7 +71,7 @@ type adminRankResponse struct {
 // @Param to query string false "Custom range end (RFC3339 or unix seconds)"
 // @Param amount query int false "Page size (default 100, max 500)"
 // @Param offset query int false "Pagination offset"
-// @Param strategy query string false "Ranking strategy (default ahp)" Enums(ahp, legacy)
+// @Param strategy query string false "Ranking strategy (default bradley-terry)" Enums(bradley-terry, bt, ahp, legacy)
 // @Param rankingStrategy query string false "Alias for strategy"
 // @Param mode query string false "Vote mode name filter"
 // @Param author query string false "Author substring filter"
@@ -225,16 +225,12 @@ func (s *Server) adminRankImages(c *gin.Context) {
 		if a.Score != b.Score {
 			return a.Score > b.Score
 		}
-		if a.Wins != b.Wins {
-			return a.Wins > b.Wins
+		// Vote / win counts are not positive tie-breakers: extra votes only
+		// make the score more accurate, they do not make an image better.
+		if a.Title != b.Title {
+			return a.Title < b.Title
 		}
-		if a.WinRate != b.WinRate {
-			return a.WinRate > b.WinRate
-		}
-		if a.Votes != b.Votes {
-			return a.Votes > b.Votes
-		}
-		return a.Title < b.Title
+		return a.ID < b.ID
 	})
 	for i := range entries {
 		entries[i].Rank = i + 1

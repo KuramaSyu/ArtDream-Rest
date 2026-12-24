@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"math"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -370,12 +371,50 @@ func (s *Server) randomImages(c *gin.Context) {
 // @Router /images/{id}/meta [get]
 func (s *Server) imageMeta(c *gin.Context) {
 	id := c.Param("id")
-	img, err := s.Store.GetImage(c.Request.Context(), id)
+	ctx := c.Request.Context()
+	img, err := s.Store.GetImage(ctx, id)
 	if err != nil {
 		asStoreError(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, imageToDTO(img))
+	score, err := s.imageRankingScore(ctx, img)
+	if err != nil {
+		serverError(c, err)
+		return
+	}
+	dto := imageToDTO(img)
+	dto.Score = &score
+	c.JSON(http.StatusOK, dto)
+}
+
+// imageRankingScore calculates the all-time default-strategy score for one
+// image from the individual stored votes. Nothing is persisted: scores are
+// always derived from the vote rows, so switching strategies never requires a
+// migration. Images without enough votes still receive their strategy default
+// (for Bradley-Terry that is -1, the bad/new baseline).
+func (s *Server) imageRankingScore(ctx context.Context, img *store.Image) (float64, error) {
+	strategy, err := resolveRankingStrategyName("")
+	if err != nil {
+		return 0, err
+	}
+	votes, _, err := s.Store.ListVotes(ctx, store.VoteFilter{Limit: -1})
+	if err != nil {
+		return 0, err
+	}
+	images, err := s.Store.GetImagesByIDs(ctx, collectVoteImageIDs(votes))
+	if err != nil {
+		return 0, err
+	}
+	// Include the requested image even when it has no votes yet, so the
+	// strategy reports its explicit new-image default score.
+	images[img.ID] = img
+	stats, _ := strategy.Compute(votes, images, nil)
+	for _, st := range stats {
+		if st.image.ID == img.ID {
+			return math.Round(st.score*1e6) / 1e6, nil
+		}
+	}
+	return btDefaultScore, nil
 }
 
 // serveImage godoc
