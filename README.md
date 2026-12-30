@@ -323,7 +323,7 @@ All routes are under `/api/v1`. Responses are JSON except image bytes.
 | GET | `/images/:id/meta` | Image metadata |
 | GET | `/rank/modes` | Available vote modes |
 | POST | `/rank/vote` | Cast a ranking; auth optional. Anonymous requests send `anonymousId` (see below) |
-| POST | `/images` | Multipart upload (`image`, `author`, optional `title`, `fromPublicService`, `serviceName`). Auth optional. Landscape only. |
+| POST | `/images` | Multipart upload (`image`, `author`, optional `title`, `fromPublicService`, `serviceName`, `set`). Auth optional. Landscape only. `set` adds an admin upload to an existing non-Global set. |
 
 Image request filters (available on `/images/random`, `/images/author` and
 `/images/rank`): `visibility=all|public|private`, `service`, `uploadedBy` (comma
@@ -473,12 +473,14 @@ curl -X DELETE \
   Pages rely on the generated `background.default` / `paper` tokens plus a
   static colour wash — there is no full-screen background image or large
   backdrop blur behind the app.
-- **Submit:** bulk landscape upload (up to 12 files, 30 MiB each), one shared
+- **Submit:** bulk landscape upload (up to 100 files, 30 MiB each), one shared
   artist name, optional per-image titles, anonymous local claim list, and a
   prompt to attach pending submissions after sign-up. Uploads run with three
-  concurrent requests and show per-batch progress. A public-service switch and
-  optional service name mark provenance (off/private by default). Empty titles
-  are simply omitted — no "Untitled" placeholders anywhere.
+  concurrent requests and show per-batch progress plus byte-level upload
+  progress. A public-service switch and optional service name mark provenance
+  (off/private by default). Admins also get a collapsed-by-default set picker
+  to add the batch to another ranking set. Empty titles are simply omitted —
+  no "Untitled" placeholders anywhere.
   MUI spacing tokens use the standard 0.25rem scale.
 
 ## Development checks

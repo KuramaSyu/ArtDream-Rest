@@ -111,6 +111,61 @@ export interface UploadResponse {
   claimToken?: string;
 }
 
+function uploadImageWithProgress(
+  formData: FormData,
+  onProgress?: (fraction: number) => void,
+): Promise<UploadResponse> {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", buildUrl("/images"));
+    xhr.setRequestHeader("Accept", "application/json");
+    const token = getToken();
+    if (token) xhr.setRequestHeader("Authorization", `Bearer ${token}`);
+
+    xhr.upload.onprogress = (event) => {
+      if (event.lengthComputable && event.total > 0) {
+        onProgress?.(Math.min(1, event.loaded / event.total));
+      }
+    };
+    xhr.onload = () => {
+      if (xhr.status === 401) notifyUnauthorized();
+      if (xhr.status >= 200 && xhr.status < 300) {
+        if (xhr.status === 204 || !xhr.responseText) {
+          resolve(undefined as unknown as UploadResponse);
+          return;
+        }
+        const contentType = xhr.getResponseHeader("content-type") ?? "";
+        if (!contentType.includes("application/json")) {
+          resolve(undefined as unknown as UploadResponse);
+          return;
+        }
+        try {
+          resolve(JSON.parse(xhr.responseText) as UploadResponse);
+        } catch {
+          reject(new ApiError(xhr.status, "invalid_response", "Could not parse the server response."));
+        }
+        return;
+      }
+      let code = "request_failed";
+      let message = `Request failed (${xhr.status}).`;
+      try {
+        const payload = JSON.parse(xhr.responseText) as {
+          error?: { code?: string; message?: string };
+        };
+        if (payload.error?.message) message = payload.error.message;
+        if (payload.error?.code) code = payload.error.code;
+      } catch {
+        // Non-JSON error responses keep the generic message.
+      }
+      reject(new ApiError(xhr.status, code, message));
+    };
+    xhr.onerror = () =>
+      reject(new ApiError(0, "network_error", "Network error while uploading the image."));
+    xhr.onabort = () => reject(new ApiError(0, "aborted", "The upload was cancelled."));
+    xhr.send(formData);
+  });
+}
+
 export interface ImageClaim {
   id: string;
   token: string;
@@ -245,8 +300,8 @@ export const api = {
   myVotes: (query: { time?: TimeRange; amount?: number; offset?: number } = {}) =>
     request<ListResponse<Vote>>("/rank/me", { query }),
 
-  uploadImage: (formData: FormData) =>
-    request<UploadResponse>("/images", { method: "POST", body: formData }),
+  uploadImage: (formData: FormData, onProgress?: (fraction: number) => void) =>
+    uploadImageWithProgress(formData, onProgress),
 
   claimImages: (claims: ImageClaim[]) =>
     request<{ claimed: string[]; count: number }>("/images/claim", {

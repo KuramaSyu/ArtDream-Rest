@@ -8,8 +8,12 @@ import {
   CircularProgress,
   Divider,
   FormControlLabel,
+  FormControl,
   IconButton,
+  InputLabel,
   LinearProgress,
+  MenuItem,
+  Select,
   Switch,
   TextField,
   Tooltip,
@@ -22,12 +26,15 @@ import {
   AutoAwesomeRounded,
   CheckCircleRounded,
   DeleteOutlineRounded,
+  ExpandLessRounded,
+  ExpandMoreRounded,
   ImageSearchRounded,
   LinkRounded,
 } from "@mui/icons-material";
 import { AnimatePresence, motion } from "framer-motion";
 import { Navigate, useNavigate } from "react-router-dom";
 import { api, ApiError, imageVariant } from "../api/client";
+import type { RankingSet } from "../api/types";
 import { useAuth } from "../auth/AuthContext";
 import { PageShell, PageHeader } from "../components/PageShell";
 import { useToast } from "../components/Feedback";
@@ -44,8 +51,8 @@ import {
 import { relativeTime } from "../utils/format";
 
 const MAX_BYTES = 30 * 1024 * 1024;
-const MAX_FILES = 12;
-const MAX_TOTAL_BYTES = 200 * 1024 * 1024;
+const MAX_FILES = 100;
+const MAX_TOTAL_BYTES = MAX_FILES * MAX_BYTES;
 const UPLOAD_CONCURRENCY = 3;
 const ACCEPTED_TYPES = [
   "image/jpeg",
@@ -79,6 +86,7 @@ interface UploadedItem {
 interface UploadProgress {
   done: number;
   total: number;
+  percent: number;
 }
 
 function newPreviewKey(): string {
@@ -109,7 +117,7 @@ function readImageFile(file: File): Promise<{ url: string; width: number; height
 }
 
 export function SubmitPage() {
-  const { user, status, needsBootstrap } = useAuth();
+  const { user, status, needsBootstrap, isAdmin } = useAuth();
   const { notify } = useToast();
   const navigate = useNavigate();
   const theme = useTheme();
@@ -123,9 +131,12 @@ export function SubmitPage() {
   const [dragging, setDragging] = useState(false);
   const [adding, setAdding] = useState(false);
   const [uploading, setUploading] = useState(false);
-  const [progress, setProgress] = useState<UploadProgress>({ done: 0, total: 0 });
+  const [progress, setProgress] = useState<UploadProgress>({ done: 0, total: 0, percent: 0 });
   const [error, setError] = useState("");
   const [uploaded, setUploaded] = useState<UploadedItem[]>([]);
+  const [sets, setSets] = useState<RankingSet[]>([]);
+  const [targetSet, setTargetSet] = useState("");
+  const [showSetPicker, setShowSetPicker] = useState(false);
   const [pending, setPending] = useState<PendingSubmission[]>(() => loadPendingSubmissions());
   const [showClaims, setShowClaims] = useState(false);
 
@@ -152,6 +163,27 @@ export function SubmitPage() {
       setAuthor(user.displayName || user.username);
     }
   }, [authorTouched, user]);
+
+  useEffect(() => {
+    if (!isAdmin) {
+      setSets([]);
+      setTargetSet("");
+      setShowSetPicker(false);
+      return;
+    }
+    let cancelled = false;
+    api
+      .sets()
+      .then((result) => {
+        if (!cancelled) setSets(result.filter((item) => !item.isGlobal));
+      })
+      .catch(() => {
+        // The upload still works without the optional set picker.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isAdmin]);
 
   useEffect(() => {
     const refresh = () => setPending(loadPendingSubmissions());
@@ -251,7 +283,7 @@ export function SubmitPage() {
           rejectedType > 0
             ? "Use JPEG, PNG, WebP, GIF, BMP or TIFF images."
             : rejectedSize > 0
-              ? "Each image must be under 30 MiB, and the batch under 200 MiB."
+              ? "Each image must be under 30 MiB."
               : duplicate > 0
                 ? "Those files are already in the batch."
                 : "";
@@ -335,7 +367,18 @@ export function SubmitPage() {
     }> = [];
     let cursor = 0;
     let completed = 0;
-    setProgress({ done: 0, total: batch.length });
+    setProgress({ done: 0, total: batch.length, percent: 0 });
+    const fileFractions = new Map<string, number>();
+
+    const reportProgress = (completed: number) => {
+      let active = 0;
+      for (const value of fileFractions.values()) active += value;
+      const percent =
+        batch.length > 0
+          ? Math.min(100, Math.round(((completed + active) / batch.length) * 100))
+          : 0;
+      setProgress({ done: completed, total: batch.length, percent });
+    };
 
     const worker = async () => {
       while (true) {
@@ -352,7 +395,11 @@ export function SubmitPage() {
             form.append("fromPublicService", "true");
             if (serviceName.trim()) form.append("serviceName", serviceName.trim());
           }
-          const response = await api.uploadImage(form);
+          if (isAdmin && targetSet) form.append("set", targetSet);
+          const response = await api.uploadImage(form, (fraction) => {
+            fileFractions.set(preview.key, fraction);
+            reportProgress(completed);
+          });
           results.push({ preview, response });
         } catch (uploadError) {
           results.push({
@@ -363,8 +410,9 @@ export function SubmitPage() {
                 : "The image could not be uploaded.",
           });
         } finally {
+          fileFractions.delete(preview.key);
           completed += 1;
-          setProgress({ done: completed, total: batch.length });
+          reportProgress(completed);
         }
       }
     };
@@ -448,10 +496,12 @@ export function SubmitPage() {
       if (failures === 0) {
         setFromPublicService(false);
         setServiceName("");
+        setTargetSet("");
+        setShowSetPicker(false);
       }
     }
     setUploading(false);
-    setProgress({ done: 0, total: 0 });
+    setProgress({ done: 0, total: 0, percent: 0 });
   };
 
   if (status === "ready" && needsBootstrap) {
@@ -888,6 +938,63 @@ export function SubmitPage() {
               )}
             </Box>
 
+            {isAdmin && (
+              <Box
+                sx={{
+                  display: "grid",
+                  gap: 1,
+                  p: 1.2,
+                  borderRadius: 3,
+                  background: "rgba(255,255,255,.025)",
+                  border: "1px solid rgba(255,255,255,.06)",
+                }}
+              >
+                <Button
+                  size="small"
+                  variant="text"
+                  onClick={() => setShowSetPicker((value) => !value)}
+                  startIcon={showSetPicker ? <ExpandLessRounded /> : <ExpandMoreRounded />}
+                  endIcon={
+                    !showSetPicker && targetSet ? (
+                      <Chip
+                        size="small"
+                        label={sets.find((item) => item.slug === targetSet)?.name ?? targetSet}
+                        sx={{ height: 20, fontSize: "0.66rem", background: "rgba(255,255,255,.08)" }}
+                      />
+                    ) : undefined
+                  }
+                  sx={{ justifyContent: "flex-start", textTransform: "none", px: 0.5 }}
+                >
+                  {showSetPicker ? "Hide set options" : "Add to another set"}
+                </Button>
+                {showSetPicker && (
+                  <>
+                    <FormControl size="small" fullWidth disabled={uploading}>
+                      <InputLabel id="upload-set-label">Add uploads to set (optional)</InputLabel>
+                      <Select
+                        labelId="upload-set-label"
+                        label="Add uploads to set (optional)"
+                        value={targetSet}
+                        onChange={(event) => setTargetSet(event.target.value)}
+                      >
+                        <MenuItem value="">No extra set</MenuItem>
+                        {sets.map((item) => (
+                          <MenuItem key={item.id} value={item.slug}>
+                            {item.name} ({item.imageCount})
+                          </MenuItem>
+                        ))}
+                      </Select>
+                    </FormControl>
+                    {sets.length === 0 && (
+                      <Typography variant="caption" color="text.secondary">
+                        No additional sets exist yet.
+                      </Typography>
+                    )}
+                  </>
+                )}
+              </Box>
+            )}
+
             {previews.length > 0 && (
               <Typography variant="body2" color="text.secondary">
                 {previews.length} image{previews.length === 1 ? "" : "s"} ready
@@ -899,11 +1006,11 @@ export function SubmitPage() {
               <Box>
                 <LinearProgress
                   variant="determinate"
-                  value={(progress.done / progress.total) * 100}
+                  value={progress.percent}
                   sx={{ borderRadius: 99, height: 6 }}
                 />
                 <Typography variant="caption" color="text.secondary" sx={{ mt: 0.6, display: "block" }}>
-                  Uploading {progress.done}/{progress.total}…
+                  Uploading {progress.done}/{progress.total} · {progress.percent}%
                 </Typography>
               </Box>
             )}
@@ -931,7 +1038,7 @@ export function SubmitPage() {
               }}
             >
               {uploading
-                ? `Uploading ${progress.done}/${progress.total}…`
+                ? `Uploading ${progress.done}/${progress.total} · ${progress.percent}%…`
                 : previews.length > 1
                   ? `Submit ${previews.length} images`
                   : "Submit image"}

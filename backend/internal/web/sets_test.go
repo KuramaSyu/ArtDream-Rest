@@ -96,6 +96,36 @@ func TestRankingSetVotesAreIsolated(t *testing.T) {
 	}
 }
 
+func TestAddImagesToRankingSetKeepsExistingMembership(t *testing.T) {
+	st, err := store.Open(filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	defer st.Close()
+	ctx := context.Background()
+	set := &store.RankingSet{Slug: "picks", Name: "Picks"}
+	if err := st.CreateRankingSet(ctx, set); err != nil {
+		t.Fatalf("create set: %v", err)
+	}
+	for _, id := range []string{"a", "b", "c"} {
+		if err := st.CreateImage(ctx, &store.Image{
+			ID: id, Author: "Ada", StoragePath: id + ".jpg",
+			MimeType: "image/jpeg", Width: 400, Height: 300,
+		}); err != nil {
+			t.Fatalf("create image %s: %v", id, err)
+		}
+	}
+	if err := st.ReplaceRankingSetImages(ctx, set.ID, []string{"a"}); err != nil {
+		t.Fatalf("set images: %v", err)
+	}
+	if err := st.AddImagesToRankingSet(ctx, set.ID, []string{"a", "b", "c"}); err != nil {
+		t.Fatalf("add images: %v", err)
+	}
+	if ok, err := st.RankingSetContainsImages(ctx, set.ID, []string{"a", "b", "c"}); err != nil || !ok {
+		t.Fatalf("membership = %v, %v", ok, err)
+	}
+}
+
 func TestCreateSetSlugAndAutoShareFields(t *testing.T) {
 	st, err := store.Open(filepath.Join(t.TempDir(), "test.db"))
 	if err != nil {

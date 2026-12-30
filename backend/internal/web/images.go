@@ -55,6 +55,7 @@ type claimRequest struct {
 // @Param title formData string false "Title"
 // @Param fromPublicService formData bool false "Image comes from a public service"
 // @Param serviceName formData string false "Public service name"
+// @Param set formData string false "Optional ranking set slug or id to add the upload to (admin only)"
 // @Success 201 {object} uploadResponse
 // @Failure 400 {object} apiError
 // @Failure 413 {object} apiError
@@ -106,6 +107,30 @@ func (s *Server) uploadImage(c *gin.Context) {
 		int64(cfg.Width)*int64(cfg.Height) > 120_000_000 {
 		badRequest(c, "Image dimensions are outside the supported range (max 20000px and 120 megapixels).")
 		return
+	}
+	setRaw := trimTo(firstNonEmpty(
+		c.PostForm("set"),
+		c.PostForm("setSlug"),
+		c.PostForm("set_slug"),
+		c.PostForm("setId"),
+		c.PostForm("set_id"),
+	), 64)
+	var targetSet *store.RankingSet
+	if setRaw != "" && !strings.EqualFold(setRaw, store.GlobalSetSlug) {
+		// Sets are curated in the admin area; only admins may add uploads to them.
+		if user == nil || !user.IsAdmin {
+			fail(c, http.StatusForbidden, "forbidden", "Only administrators can add uploads to another set.")
+			return
+		}
+		if id, parseErr := strconv.ParseInt(setRaw, 10, 64); parseErr == nil && id > 0 {
+			targetSet, err = s.Store.GetRankingSetByID(c.Request.Context(), id)
+		} else {
+			targetSet, err = s.Store.GetRankingSetBySlug(c.Request.Context(), setRaw)
+		}
+		if err != nil {
+			asStoreError(c, err)
+			return
+		}
 	}
 	// The submit page currently only accepts landscape artwork. Enforcing it
 	// in the API keeps other clients honest too.
@@ -177,6 +202,15 @@ func (s *Server) uploadImage(c *gin.Context) {
 		_ = os.Remove(dest)
 		serverError(c, err)
 		return
+	}
+	if targetSet != nil {
+		if err := s.Store.AddImagesToRankingSet(c.Request.Context(), targetSet.ID, []string{img.ID}); err != nil {
+			_ = os.Remove(dest)
+			_ = s.Store.DeleteImage(c.Request.Context(), img.ID)
+			serverError(c, err)
+			return
+		}
+		s.invalidateRankingCache()
 	}
 	// Warm the sizes the UI asks for most. This turns the first gallery /
 	// ranking / landing view into a cache hit instead of a full decode +

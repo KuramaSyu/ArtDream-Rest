@@ -176,6 +176,42 @@ func (s *Store) GetRankingSetImageIDs(ctx context.Context, setID int64) ([]strin
 	return ids, err
 }
 
+// AddImagesToRankingSet adds image ids to a set without touching existing
+// membership. Unknown or already-present ids are ignored/skipped.
+func (s *Store) AddImagesToRankingSet(ctx context.Context, setID int64, imageIDs []string) error {
+	if setID <= 0 {
+		return ErrNotFound
+	}
+	ids := compactUnique(imageIDs)
+	if len(ids) == 0 {
+		return nil
+	}
+	return s.dbWithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var count int64
+		if err := tx.Model(&rankingSetRow{}).Where("id = ?", setID).Count(&count).Error; err != nil {
+			return err
+		}
+		if count == 0 {
+			return ErrNotFound
+		}
+		now := nowUnix()
+		for _, id := range ids {
+			var existing int64
+			if err := tx.Model(&setImageRow{}).
+				Where("set_id = ? AND image_id = ?", setID, id).Count(&existing).Error; err != nil {
+				return err
+			}
+			if existing > 0 {
+				continue
+			}
+			if err := tx.Create(&setImageRow{SetID: setID, ImageID: id, AddedAt: now}).Error; err != nil {
+				return translateError(err)
+			}
+		}
+		return nil
+	})
+}
+
 // ReplaceRankingSetImages replaces the membership of a set with imageIDs.
 func (s *Store) ReplaceRankingSetImages(ctx context.Context, setID int64, imageIDs []string) error {
 	if setID <= 0 {
